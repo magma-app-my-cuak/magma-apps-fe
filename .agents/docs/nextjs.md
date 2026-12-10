@@ -43,7 +43,7 @@ export const FamilyHazardMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-[480px] w-full animate-pulse rounded-xl bg-slate-200" />
+      <div className="h-120 w-full animate-pulse rounded-xl bg-slate-200" />
     ),
   }
 );
