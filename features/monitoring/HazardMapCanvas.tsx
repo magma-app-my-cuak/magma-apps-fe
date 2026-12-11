@@ -1,29 +1,59 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { haversineDistanceKm } from "@/lib/geo/hazardMath";
-import type {
-  FamilyMemberRecord,
-  MagmaHazardRecord,
-  RegionFilterState,
-} from "@/types/cuak";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isValidCoordinatePair } from "@/lib/geo/distanceCalc";
+import {
+  findNearestEarthquake,
+  findNearestVolcano,
+} from "@/lib/geo/nearestHazard";
+import {
+  CARTO_MAX_ZOOM,
+  CARTO_MIN_ZOOM,
+  CARTO_POSITRON_ATTRIBUTION,
+  CARTO_POSITRON_URL,
+  DEFAULT_MAP_CENTER,
+  DEFAULT_MAP_ZOOM,
+  VSI_WMS_ENDPOINT,
+  buildVsiWmsTileOptions,
+  getVsiWmsLayerSpec,
+  isValidWorkspaceQualifiedLayer,
+} from "@/lib/geo/wmsConfig";
+import type { HazardMapCanvasProps, WmsLayerLoadState } from "@/types/cuak";
+import { HazardMapHeader } from "./HazardMapHeader";
+import { HazardMapLegend } from "./HazardMapLegend";
+import {
+  syncDistanceGroup,
+  syncHazardGroup,
+  syncMemberGroup,
+  syncSelectionGroup,
+} from "./leafletDomHelpers";
+import {
+  syncCheckedLocationGroup,
+  syncEarthquakeGroup,
+  syncRealVolcanoGroup,
+} from "./magmaDomHelpers";
 
-interface HazardMapCanvasProps {
-  members: FamilyMemberRecord[];
-  hazards: MagmaHazardRecord[];
-  filter: RegionFilterState;
-  magmaUnavailable: boolean;
-  showHazardLayer: boolean;
-  showMemberLayer: boolean;
-  selectedMemberId: string | null;
-  selectedHazardId: string | null;
-  onSelectMember: (memberId: string) => void;
-  onSelectHazard: (hazardId: string) => void;
+interface WmsTrackerEntry {
+  layer: L.TileLayer.WMS;
+  status: WmsLayerLoadState;
+  hasLoadedOnce: boolean;
+  consecutiveErrorCount: number;
 }
 
-const SVG_WIDTH = 760;
-const SVG_HEIGHT = 460;
-const PADDING = 48;
+interface VectorGroups {
+  realVolcano: L.LayerGroup;
+  realEarthquake: L.LayerGroup;
+  checkedLocation: L.LayerGroup;
+  hazard: L.LayerGroup;
+  member: L.LayerGroup;
+  selection: L.LayerGroup;
+  distance: L.LayerGroup;
+}
+
+const INDONESIA_CENTER: readonly [number, number] = [-2.5, 118.0];
+const INDONESIA_ZOOM = 5;
 
 export function HazardMapCanvas({
   members,
@@ -32,351 +62,332 @@ export function HazardMapCanvas({
   magmaUnavailable,
   showHazardLayer,
   showMemberLayer,
+  enabledWmsLayers,
   selectedMemberId,
   selectedHazardId,
+  distanceLine = null,
+  heightClassName = "h-112",
+  compact = false,
+  volcanoes = [],
+  earthquakes = [],
+  selectedVolcanoCode = null,
+  selectedEarthquakeId = null,
+  checkedLocation = null,
+  showSimulatedCitizens = false,
+  onWmsStatusChange,
+  onBasemapError,
   onSelectMember,
   onSelectHazard,
+  onSelectVolcano,
+  onSelectEarthquake,
+  onMapClick,
 }: HazardMapCanvasProps) {
-  const [zoom, setZoom] = useState(1);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const groupsRef = useRef<VectorGroups | null>(null);
+  const wmsRegistryRef = useRef<Map<string, WmsTrackerEntry>>(new Map());
+  const lastFittedScopeRef = useRef<string | null>(null);
+  const prevShowSimRef = useRef<boolean>(showSimulatedCitizens);
+  const initialShowSimRef = useRef<boolean>(showSimulatedCitizens);
+  const basemapLoadedRef = useRef(false);
+  const basemapErrorsRef = useRef(0);
 
-  const locatedMembers = useMemo(
-    () =>
-      members.filter(
-        (m) => m.location.latitude !== null && m.location.longitude !== null
-      ),
-    [members]
+  const callbacksRef = useRef({
+    onSelectMember, onSelectHazard, onSelectVolcano, onSelectEarthquake,
+    onMapClick, onWmsStatusChange, onBasemapError,
+  });
+
+  const [zoomLevel, setZoomLevel] = useState<number>(
+    showSimulatedCitizens ? DEFAULT_MAP_ZOOM : INDONESIA_ZOOM
+  );
+  const [basemapOffline, setBasemapOffline] = useState(false);
+
+  useEffect(() => {
+    callbacksRef.current = {
+      onSelectMember, onSelectHazard, onSelectVolcano, onSelectEarthquake,
+      onMapClick, onWmsStatusChange, onBasemapError,
+    };
+  }, [onSelectMember, onSelectHazard, onSelectVolcano, onSelectEarthquake, onMapClick, onWmsStatusChange, onBasemapError]);
+
+  const nearestVolcano = useMemo(
+    () => (checkedLocation ? findNearestVolcano(checkedLocation.lat, checkedLocation.lng, volcanoes) : null),
+    [checkedLocation, volcanoes]
   );
 
-  const bounds = useMemo(() => {
-    const lats: number[] = [filter.radiusCenterLat];
-    const lngs: number[] = [filter.radiusCenterLng];
+  const nearestEarthquake = useMemo(
+    () => (checkedLocation ? findNearestEarthquake(checkedLocation.lat, checkedLocation.lng, earthquakes) : null),
+    [checkedLocation, earthquakes]
+  );
 
-    for (const m of locatedMembers) {
-      if (m.location.latitude !== null && m.location.longitude !== null) {
-        lats.push(m.location.latitude);
-        lngs.push(m.location.longitude);
+  const fitMapToCurrentScope = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (!showSimulatedCitizens) {
+      map.setView([INDONESIA_CENTER[0], INDONESIA_CENTER[1]], INDONESIA_ZOOM);
+      return;
+    }
+
+    const points: [number, number][] = [];
+    for (const m of members) {
+      if (m.location.freshness !== "unavailable" && isValidCoordinatePair(m.location.latitude, m.location.longitude)) {
+        points.push([m.location.latitude as number, m.location.longitude as number]);
       }
     }
     if (!magmaUnavailable && showHazardLayer) {
       for (const h of hazards) {
-        lats.push(h.latitude);
-        lngs.push(h.longitude);
+        if (isValidCoordinatePair(h.latitude, h.longitude)) points.push([h.latitude, h.longitude]);
       }
     }
+    if (filter.useRadiusFilter && isValidCoordinatePair(filter.radiusCenterLat, filter.radiusCenterLng)) {
+      points.push([filter.radiusCenterLat, filter.radiusCenterLng]);
+    }
 
-    const minLat = Math.min(...lats) - 0.04;
-    const maxLat = Math.max(...lats) + 0.04;
-    const minLng = Math.min(...lngs) - 0.05;
-    const maxLng = Math.max(...lngs) + 0.05;
-
-    return {
-      minLat,
-      maxLat,
-      minLng,
-      maxLng,
-      latSpan: Math.max(0.08, maxLat - minLat),
-      lngSpan: Math.max(0.1, maxLng - minLng),
-    };
+    if (points.length >= 2) {
+      map.fitBounds(L.latLngBounds(points), { padding: compact ? [24, 24] : [40, 40], maxZoom: 13 });
+    } else if (points.length === 1) {
+      map.setView(points[0], 12);
+    } else {
+      map.setView([DEFAULT_MAP_CENTER[0], DEFAULT_MAP_CENTER[1]], DEFAULT_MAP_ZOOM);
+    }
   }, [
-    filter.radiusCenterLat,
-    filter.radiusCenterLng,
-    locatedMembers,
+    showSimulatedCitizens,
+    members,
     hazards,
     magmaUnavailable,
     showHazardLayer,
+    filter.useRadiusFilter,
+    filter.radiusCenterLat,
+    filter.radiusCenterLng,
+    compact,
   ]);
 
-  const project = (lat: number, lng: number) => {
-    const normX = (lng - bounds.minLng) / bounds.lngSpan;
-    const normY = (bounds.maxLat - lat) / bounds.latSpan;
-    const cx = SVG_WIDTH / 2;
-    const cy = SVG_HEIGHT / 2;
-    const rawX = PADDING + normX * (SVG_WIDTH - PADDING * 2);
-    const rawY = PADDING + normY * (SVG_HEIGHT - PADDING * 2);
-    return {
-      x: cx + (rawX - cx) * zoom,
-      y: cy + (rawY - cy) * zoom,
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    const initCenter = initialShowSimRef.current ? DEFAULT_MAP_CENTER : INDONESIA_CENTER;
+    const initZoom = initialShowSimRef.current ? DEFAULT_MAP_ZOOM : INDONESIA_ZOOM;
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const map = L.map(containerRef.current, {
+      zoomControl: false,
+      attributionControl: true,
+      center: [initCenter[0], initCenter[1]],
+      zoom: initZoom,
+      zoomAnimation: !prefersReducedMotion,
+      fadeAnimation: !prefersReducedMotion,
+      markerZoomAnimation: !prefersReducedMotion,
+    });
+    mapRef.current = map;
+
+    const basemap = L.tileLayer(CARTO_POSITRON_URL, {
+      minZoom: CARTO_MIN_ZOOM,
+      maxZoom: CARTO_MAX_ZOOM,
+      attribution: CARTO_POSITRON_ATTRIBUTION,
+    });
+    basemap.on("tileload", () => {
+      basemapLoadedRef.current = true;
+      basemapErrorsRef.current = 0;
+      setBasemapOffline(false);
+      callbacksRef.current.onBasemapError?.(false);
+    });
+    basemap.on("tileerror", () => {
+      basemapErrorsRef.current += 1;
+      if (!basemapLoadedRef.current || basemapErrorsRef.current >= 3) {
+        setBasemapOffline(true);
+        callbacksRef.current.onBasemapError?.(true);
+      }
+    });
+    basemap.addTo(map);
+
+    groupsRef.current = {
+      realVolcano: L.layerGroup().addTo(map),
+      realEarthquake: L.layerGroup().addTo(map),
+      checkedLocation: L.layerGroup().addTo(map),
+      hazard: L.layerGroup().addTo(map),
+      member: L.layerGroup().addTo(map),
+      selection: L.layerGroup().addTo(map),
+      distance: L.layerGroup().addTo(map),
     };
-  };
 
-  const kmToPixels = (km: number) => {
-    const kmSpan = Math.max(
-      1,
-      haversineDistanceKm(
-        bounds.minLat,
-        bounds.minLng,
-        bounds.minLat,
-        bounds.maxLng
-      )
-    );
-    return ((km / kmSpan) * (SVG_WIDTH - PADDING * 2)) * zoom;
-  };
+    map.on("zoomend", () => setZoomLevel(map.getZoom()));
+    map.on("click", (event: L.LeafletMouseEvent) => {
+      callbacksRef.current.onMapClick?.(event.latlng.lat, event.latlng.lng);
+    });
 
-  const selectionCenter = project(
-    filter.radiusCenterLat,
-    filter.radiusCenterLng
-  );
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            map.invalidateSize({ animate: false });
+          })
+        : null;
+    resizeObserver?.observe(containerRef.current);
+
+    const wmsRegistry = wmsRegistryRef.current;
+    return () => {
+      resizeObserver?.disconnect();
+      basemap.off();
+      for (const entry of wmsRegistry.values()) {
+        entry.layer.off();
+        map.removeLayer(entry.layer);
+      }
+      wmsRegistry.clear();
+      map.remove();
+      mapRef.current = null;
+      groupsRef.current = null;
+      lastFittedScopeRef.current = null;
+    };
+  }, []);
+
+  const scopeKey = `${filter.kabupatenId}|${filter.kecamatanId}`;
+  useEffect(() => {
+    const toggledSim = prevShowSimRef.current !== showSimulatedCitizens;
+    prevShowSimRef.current = showSimulatedCitizens;
+    if (lastFittedScopeRef.current === null) {
+      lastFittedScopeRef.current = scopeKey;
+      if (showSimulatedCitizens) fitMapToCurrentScope();
+      return;
+    }
+    if (toggledSim || (showSimulatedCitizens && lastFittedScopeRef.current !== scopeKey)) {
+      lastFittedScopeRef.current = scopeKey;
+      fitMapToCurrentScope();
+      return;
+    }
+    lastFittedScopeRef.current = scopeKey;
+  }, [scopeKey, showSimulatedCitizens, fitMapToCurrentScope]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const registry = wmsRegistryRef.current;
+    const desiredIds = magmaUnavailable
+      ? []
+      : Array.from(new Set(enabledWmsLayers)).filter(
+          (id) => isValidWorkspaceQualifiedLayer(id) && getVsiWmsLayerSpec(id) !== null
+        );
+
+    for (const [existingId, entry] of registry.entries()) {
+      if (!desiredIds.includes(existingId)) {
+        entry.layer.off();
+        map.removeLayer(entry.layer);
+        registry.delete(existingId);
+        callbacksRef.current.onWmsStatusChange?.(existingId, "idle");
+      }
+    }
+
+    for (const layerId of desiredIds) {
+      if (registry.has(layerId)) continue;
+      const wmsLayer = L.tileLayer.wms(VSI_WMS_ENDPOINT, buildVsiWmsTileOptions(layerId));
+      const tracker: WmsTrackerEntry = { layer: wmsLayer, status: "idle", hasLoadedOnce: false, consecutiveErrorCount: 0 };
+      const updateStatus = (next: WmsLayerLoadState) => {
+        if (tracker.status !== next) {
+          tracker.status = next;
+          callbacksRef.current.onWmsStatusChange?.(layerId, next);
+        }
+      };
+      wmsLayer.on("loading", () => {
+        if (tracker.status === "idle") updateStatus("loading");
+      });
+      wmsLayer.on("tileload", () => {
+        tracker.hasLoadedOnce = true;
+        tracker.consecutiveErrorCount = 0;
+        updateStatus("ready");
+      });
+      wmsLayer.on("tileerror", () => {
+        tracker.consecutiveErrorCount += 1;
+        if (tracker.consecutiveErrorCount >= 3) updateStatus("unavailable");
+      });
+      registry.set(layerId, tracker);
+      wmsLayer.addTo(map);
+    }
+  }, [enabledWmsLayers, magmaUnavailable]);
+
+  useEffect(() => {
+    const group = groupsRef.current?.realVolcano;
+    if (group) {
+      syncRealVolcanoGroup(group, volcanoes, selectedVolcanoCode, !magmaUnavailable && showHazardLayer, (code) =>
+        callbacksRef.current.onSelectVolcano?.(code)
+      );
+    }
+  }, [volcanoes, selectedVolcanoCode, magmaUnavailable, showHazardLayer]);
+
+  useEffect(() => {
+    const group = groupsRef.current?.realEarthquake;
+    if (group) {
+      syncEarthquakeGroup(group, earthquakes, selectedEarthquakeId, !magmaUnavailable && showHazardLayer, (id) =>
+        callbacksRef.current.onSelectEarthquake?.(id)
+      );
+    }
+  }, [earthquakes, selectedEarthquakeId, magmaUnavailable, showHazardLayer]);
+
+  useEffect(() => {
+    const group = groupsRef.current?.checkedLocation;
+    if (group) syncCheckedLocationGroup(group, checkedLocation, nearestVolcano, nearestEarthquake);
+  }, [checkedLocation, nearestVolcano, nearestEarthquake]);
+
+  useEffect(() => {
+    const group = groupsRef.current?.hazard;
+    if (group) {
+      syncHazardGroup(group, hazards, selectedHazardId, showSimulatedCitizens && !magmaUnavailable && showHazardLayer, (id) =>
+        callbacksRef.current.onSelectHazard(id)
+      );
+    }
+  }, [hazards, magmaUnavailable, showHazardLayer, selectedHazardId, showSimulatedCitizens]);
+
+  useEffect(() => {
+    const group = groupsRef.current?.member;
+    if (group) {
+      syncMemberGroup(group, members, selectedMemberId, showSimulatedCitizens && showMemberLayer, (id) =>
+        callbacksRef.current.onSelectMember(id)
+      );
+    }
+  }, [members, showMemberLayer, selectedMemberId, showSimulatedCitizens]);
+
+  useEffect(() => {
+    const group = groupsRef.current?.selection;
+    if (group) syncSelectionGroup(group, showSimulatedCitizens ? filter : { ...filter, useRadiusFilter: false });
+  }, [filter, showSimulatedCitizens]);
+
+  useEffect(() => {
+    const group = groupsRef.current?.distance;
+    if (group) syncDistanceGroup(group, showSimulatedCitizens ? distanceLine : null);
+  }, [distanceLine, showSimulatedCitizens]);
 
   return (
-    <div className="relative overflow-hidden rounded-lg border border-border bg-surface">
-      {/* Top map overlay */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-md bg-primary px-2 py-0.5 font-mono text-xs font-bold text-obsidian">
-            SIMULASI
-          </span>
-          <span className="text-xs font-medium text-ink">
-            Peta Vektor Operasional (Koordinat GPS &amp; Layer Simulasi MAGMA)
-          </span>
-        </div>
+    <div className="cuak-leaflet-shell overflow-hidden rounded-lg border border-border bg-surface">
+      <HazardMapHeader
+        showSimulatedCitizens={showSimulatedCitizens}
+        compact={compact}
+        zoomLevel={zoomLevel}
+        onZoomOut={() => mapRef.current?.zoomOut()}
+        onZoomIn={() => mapRef.current?.zoomIn()}
+        onReset={fitMapToCurrentScope}
+      />
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
-            aria-label="Perkecil peta"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-sm font-bold text-navy hover:border-navy"
-          >
-            -
-          </button>
-          <span className="min-w-14 text-center font-mono text-xs font-semibold text-ink">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(2.25, Number((z + 0.25).toFixed(2))))}
-            aria-label="Perbesar peta"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-sm font-bold text-navy hover:border-navy"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom(1)}
-            className="min-h-11 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-navy"
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-
-      {/* SVG Map Canvas */}
       <div className="relative bg-canvas">
-        <svg
-          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-          role="img"
-          aria-label="Peta sebaran lokasi warga terhadap zona bahaya geologi simulasi"
-          className="h-105 w-full select-none"
-        >
-          <rect x="0" y="0" width={SVG_WIDTH} height={SVG_HEIGHT} fill="#eef1f6" />
+        <div
+          ref={containerRef}
+          role="region"
+          aria-label="Peta interaktif MAGMA Indonesia, layer geohazard VSI WMS, dan cek lokasi"
+          className={`w-full ${heightClassName}`}
+        />
 
-          {/* Subtle geographic reference lines */}
-          {[0.25, 0.5, 0.75].map((ratio) => (
-            <g key={ratio}>
-              <line
-                x1="0"
-                y1={SVG_HEIGHT * ratio}
-                x2={SVG_WIDTH}
-                y2={SVG_HEIGHT * ratio}
-                stroke="#dce1eb"
-                strokeWidth="1"
-              />
-              <line
-                x1={SVG_WIDTH * ratio}
-                y1="0"
-                x2={SVG_WIDTH * ratio}
-                y2={SVG_HEIGHT}
-                stroke="#dce1eb"
-                strokeWidth="1"
-              />
-            </g>
-          ))}
-
-          {/* Operator Selection Radius (explicitly distinct from MAGMA hazard radius) */}
-          {filter.useRadiusFilter ? (
-            <g>
-              <circle
-                cx={selectionCenter.x}
-                cy={selectionCenter.y}
-                r={Math.max(16, kmToPixels(filter.radiusKm))}
-                fill="rgba(17, 26, 74, 0.08)"
-                stroke="#111a4a"
-                strokeWidth="2"
-                strokeDasharray="6 4"
-              />
-              <circle
-                cx={selectionCenter.x}
-                cy={selectionCenter.y}
-                r="4"
-                fill="#111a4a"
-              />
-            </g>
-          ) : null}
-
-          {/* MAGMA Hazard Layers */}
-          {!magmaUnavailable && showHazardLayer
-            ? hazards.map((hazard) => {
-                const pos = project(hazard.latitude, hazard.longitude);
-                const rPx = hazard.recommendedRadiusKm
-                  ? Math.max(24, kmToPixels(hazard.recommendedRadiusKm))
-                  : 28;
-                const selected = selectedHazardId === hazard.id;
-                const fill =
-                  hazard.alertLevel === "awas"
-                    ? "rgba(185, 28, 28, 0.16)"
-                    : hazard.alertLevel === "siaga"
-                    ? "rgba(236, 101, 43, 0.18)"
-                    : "rgba(180, 83, 9, 0.14)";
-                const stroke =
-                  hazard.alertLevel === "awas"
-                    ? "#b91c1c"
-                    : hazard.alertLevel === "siaga"
-                    ? "#b83d0a"
-                    : "#b45309";
-
-                return (
-                  <g
-                    key={hazard.id}
-                    onClick={() => onSelectHazard(hazard.id)}
-                    className="cursor-pointer"
-                  >
-                    <circle
-                      cx={pos.x}
-                      cy={pos.y}
-                      r={rPx}
-                      fill={fill}
-                      stroke={stroke}
-                      strokeWidth={selected ? 3 : 1.75}
-                    />
-                    <polygon
-                      points={`${pos.x},${pos.y - 11} ${pos.x - 10},${pos.y + 8} ${pos.x + 10},${pos.y + 8}`}
-                      fill={stroke}
-                      stroke="#ffffff"
-                      strokeWidth="1.5"
-                    />
-                    <text
-                      x={pos.x}
-                      y={pos.y + 22}
-                      textAnchor="middle"
-                      fill="#111a4a"
-                      fontSize="11"
-                      fontWeight="700"
-                    >
-                      {hazard.title.split(" (")[0]}
-                    </text>
-                  </g>
-                );
-              })
-            : null}
-
-          {/* Citizen Markers */}
-          {showMemberLayer
-            ? locatedMembers.map((member) => {
-                if (
-                  member.location.latitude === null ||
-                  member.location.longitude === null
-                ) {
-                  return null;
-                }
-                const pos = project(
-                  member.location.latitude,
-                  member.location.longitude
-                );
-                const selected = selectedMemberId === member.id;
-                const fill =
-                  member.safetyStatus === "sos"
-                    ? "#b91c1c"
-                    : member.safetyStatus === "safe"
-                    ? "#167e6c"
-                    : "#b45309";
-                const code =
-                  member.safetyStatus === "sos"
-                    ? "!"
-                    : member.safetyStatus === "safe"
-                    ? "A"
-                    : "?";
-
-                return (
-                  <g
-                    key={member.id}
-                    onClick={() => onSelectMember(member.id)}
-                    className="cursor-pointer"
-                  >
-                    {member.location.freshness === "stale" ? (
-                      <circle
-                        cx={pos.x}
-                        cy={pos.y}
-                        r="18"
-                        fill="none"
-                        stroke="#475569"
-                        strokeWidth="2"
-                        strokeDasharray="3 3"
-                      />
-                    ) : null}
-                    {selected ? (
-                      <circle
-                        cx={pos.x}
-                        cy={pos.y}
-                        r="16"
-                        fill="none"
-                        stroke="#111a4a"
-                        strokeWidth="2.5"
-                      />
-                    ) : null}
-                    <circle
-                      cx={pos.x}
-                      cy={pos.y}
-                      r="11"
-                      fill={fill}
-                      stroke="#ffffff"
-                      strokeWidth="2"
-                    />
-                    <text
-                      x={pos.x}
-                      y={pos.y + 4}
-                      textAnchor="middle"
-                      fill="#ffffff"
-                      fontSize="11"
-                      fontWeight="700"
-                    >
-                      {code}
-                    </text>
-                  </g>
-                );
-              })
-            : null}
-        </svg>
-
-        {/* Legend Footer */}
-        <div className="flex flex-wrap items-center gap-4 border-t border-border bg-surface px-4 py-3 text-xs text-ink">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-status-sos">
-            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-status-sos text-[10px] font-bold text-white">
-              !
-            </span>
-            <span>SOS Aktif</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-semibold text-status-warn">
-            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-status-warn text-[10px] font-bold text-white">
-              ?
-            </span>
-            <span>Belum Konfirmasi</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-semibold text-status-safe">
-            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-status-safe text-[10px] font-bold text-white">
-              A
-            </span>
-            <span>Aman Terkonfirmasi</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-status-stale">
-            <span className="inline-block h-4 w-4 rounded-full border-2 border-dashed border-status-stale" />
-            <span>Garis Putus: GPS Basi (&gt;30m)</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-primary-strong">
-            <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-primary-strong bg-primary-soft" />
-            <span>Zona Rekomendasi MAGMA (Simulasi)</span>
-          </span>
-        </div>
+        {basemapOffline ? (
+          <div
+            role="status"
+            className="pointer-events-auto absolute top-3 left-3 z-[500] max-w-sm rounded-lg border border-status-warn/40 bg-surface/95 px-3 py-2 text-xs text-ink shadow-sm"
+          >
+            <p className="font-bold text-status-warn">Tile basemap CARTO sedang offline</p>
+            <p className="mt-0.5 text-[11px] text-muted">
+              Data titik MAGMA dan cek koordinat tetap dapat digunakan.
+            </p>
+          </div>
+        ) : null}
       </div>
+
+      <HazardMapLegend showSimulatedCitizens={showSimulatedCitizens} compact={compact} />
     </div>
   );
 }

@@ -70,7 +70,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
+  *:not(.leaflet-container):not(.leaflet-container *),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
@@ -78,4 +78,61 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+.cuak-leaflet-shell {
+  isolation: isolate;
+  position: relative;
+  z-index: 0;
+}
+
+.cuak-leaflet-shell .leaflet-container {
+  font-family: var(--font-sans);
+  background-color: #eef1f6;
+  color: var(--color-ink);
+}
+
+.cuak-leaflet-shell .leaflet-control-attribution {
+  background-color: rgba(255, 255, 255, 0.94);
+  color: var(--color-ink);
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 2px 8px;
+  border-top: 1px solid var(--color-border);
+  border-left: 1px solid var(--color-border);
+  border-top-left-radius: 6px;
+}
+
+.cuak-leaflet-shell .leaflet-control-attribution a {
+  color: var(--color-navy);
+  text-decoration: underline;
+}
+
+.cuak-div-icon {
+  background: transparent;
+  border: none;
+}
+
+.cuak-leaflet-shell .leaflet-popup-content-wrapper {
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: 0 4px 12px rgba(17, 26, 74, 0.12);
+}
+
+.cuak-leaflet-shell .leaflet-popup-tip {
+  background-color: var(--color-surface);
+}
+
+.cuak-leaflet-shell .leaflet-tooltip {
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background-color: rgba(255, 255, 255, 0.96);
+  color: var(--color-navy);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  box-shadow: 0 2px 6px rgba(17, 26, 74, 0.1);
 }
