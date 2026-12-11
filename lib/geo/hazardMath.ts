@@ -26,7 +26,9 @@ export function haversineDistanceKm(
       Math.sin(dLng / 2) *
       Math.sin(dLng / 2);
 
-  return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const clampedA = Math.min(1, Math.max(0, a));
+  const c = 2 * Math.atan2(Math.sqrt(clampedA), Math.sqrt(1 - clampedA));
+  return EARTH_RADIUS_KM * c;
 }
 
 export function isMemberInScope(
