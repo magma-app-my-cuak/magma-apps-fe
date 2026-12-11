@@ -341,15 +341,16 @@ function walkFiles(dirPath) {
   return out;
 }
 
-test("Static compliance: zero NEXT_PUBLIC_MAGMA/NEXT_PUBLIC_CARTO and Opsi 2 defaults in monitoring & dashboard UI", () => {
-  const dirsToScan = [
-    path.join(REPO_ROOT, "features", "monitoring"),
-    path.join(REPO_ROOT, "features", "dashboard"),
+test("Static compliance: zero NEXT_PUBLIC_MAGMA/NEXT_PUBLIC_CARTO and zero user-facing simulation toggles in UI", () => {
+  const secretScanDirs = [
+    path.join(REPO_ROOT, "features"),
+    path.join(REPO_ROOT, "components"),
     path.join(REPO_ROOT, "app"),
     path.join(REPO_ROOT, "lib"),
   ];
 
-  for (const dir of dirsToScan) {
+  for (const dir of secretScanDirs) {
+    if (!fs.existsSync(dir)) continue;
     for (const filePath of walkFiles(dir)) {
       const text = fs.readFileSync(filePath, "utf8");
       assert.equal(
@@ -360,23 +361,29 @@ test("Static compliance: zero NEXT_PUBLIC_MAGMA/NEXT_PUBLIC_CARTO and Opsi 2 def
     }
   }
 
-  const monitoringView = fs.readFileSync(
-    path.join(REPO_ROOT, "features", "monitoring", "MonitoringView.tsx"),
-    "utf8"
-  );
-  assert.match(monitoringView, /useState\(false\)/);
-  assert.ok(monitoringView.includes("Tampilkan Contoh Warga (Simulasi)"));
+  const forbiddenUiPatterns = [
+    "showSimulatedCitizens",
+    "Tampilkan Contoh Warga (Simulasi)",
+    "LiveSmokeTestPanel",
+    "Uji Layer Gagal",
+  ];
+  const uiScanDirs = [
+    path.join(REPO_ROOT, "app"),
+    path.join(REPO_ROOT, "components"),
+    path.join(REPO_ROOT, "features"),
+  ];
 
-  const hazardCanvas = fs.readFileSync(
-    path.join(REPO_ROOT, "features", "monitoring", "HazardMapCanvas.tsx"),
-    "utf8"
-  );
-  assert.match(hazardCanvas, /showSimulatedCitizens\s*=\s*false/);
-
-  const dashboardOverviewMap = fs.readFileSync(
-    path.join(REPO_ROOT, "features", "dashboard", "DashboardOverviewMap.tsx"),
-    "utf8"
-  );
-  assert.match(dashboardOverviewMap, /useState\(false\)/);
-  assert.ok(dashboardOverviewMap.includes("Tampilkan Contoh Warga (Simulasi)"));
+  for (const dir of uiScanDirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const filePath of walkFiles(dir)) {
+      const text = fs.readFileSync(filePath, "utf8");
+      for (const pattern of forbiddenUiPatterns) {
+        assert.equal(
+          text.includes(pattern),
+          false,
+          `Forbidden user-facing simulation artifact "${pattern}" in ${filePath}`
+        );
+      }
+    }
+  }
 });
