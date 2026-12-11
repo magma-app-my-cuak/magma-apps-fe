@@ -27,7 +27,7 @@ export interface OperatorSession {
   agencyLabel: string;
   role: OperatorRole;
   allowedKabupatenIds: string[];
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface KecamatanOption {
@@ -69,7 +69,7 @@ export interface FamilyMemberRecord {
   geoRisk: GeoRiskStatus;
   exposedHazardTitle: string | null;
   location: MemberLocation;
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface FamilyCircleRecord {
@@ -81,7 +81,7 @@ export interface FamilyCircleRecord {
   hasOutOfScopeMembers: boolean;
   outOfScopeCount: number;
   lastUpdatedAt: string;
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface MagmaHazardRecord {
@@ -96,7 +96,7 @@ export interface MagmaHazardRecord {
   summary: string;
   sourceLabel: string;
   updatedAt: string;
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface RegionFilterState {
@@ -142,7 +142,7 @@ export interface PoskoRecord {
   verificationStatus: PoskoVerificationStatus;
   sourceLabel: string;
   updatedAt: string;
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface BroadcastRecipientOutcome {
@@ -269,8 +269,8 @@ export interface HazardMapCanvasProps {
   selectedVolcanoCode?: string | null;
   selectedEarthquakeId?: string | null;
   checkedLocation?: CheckedMapLocation | null;
-  showSimulatedCitizens?: boolean;
   wmsStatuses?: Record<string, WmsLayerLoadState>;
+  wmsRetryTokens?: Record<string, number>;
   onWmsStatusChange?: (layerId: string, state: WmsLayerLoadState) => void;
   onBasemapError?: (hasError: boolean) => void;
   onSelectMember: (memberId: string) => void;

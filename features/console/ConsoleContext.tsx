@@ -4,17 +4,18 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
 import {
-  INITIAL_BROADCAST_BATCHES,
-  SIMULATED_FAMILY_CIRCLES,
-  SIMULATED_MAGMA_HAZARDS,
-  SIMULATED_MEMBERS,
-  SIMULATED_REGIONS,
-} from "@/lib/data/simulationDataset";
+  INITIAL_OPERATIONAL_BROADCAST_BATCHES,
+  OPERATIONAL_FAMILY_CIRCLES,
+  OPERATIONAL_MAGMA_HAZARDS,
+  OPERATIONAL_MEMBERS,
+  OPERATIONAL_REGIONS,
+} from "@/lib/data/operatorDataset";
 import {
   deriveFamilyStatus,
   getUniqueMembers,
@@ -23,7 +24,6 @@ import {
 } from "@/lib/geo/hazardMath";
 import type {
   BroadcastBatchRecord,
-  DemoFaultMode,
   FamilyCircleRecord,
   FamilyMemberRecord,
   KabupatenOption,
@@ -51,9 +51,8 @@ interface ConsoleContextValue {
   setKecamatanId: (kecamatanId: string) => void;
   updateRadiusFilter: (partial: Partial<RegionFilterState>) => void;
   resetRegionFilter: () => void;
-  faultMode: DemoFaultMode;
-  setFaultMode: (mode: DemoFaultMode) => void;
-  lastRefreshedAt: string;
+  lastRefreshedAt: string | null;
+  refreshTick: number;
   refreshNow: () => void;
   scopedMembers: FamilyMemberRecord[];
   filteredMembers: FamilyMemberRecord[];
@@ -68,6 +67,8 @@ interface ConsoleContextValue {
 }
 
 const ConsoleContext = createContext<ConsoleContextValue | null>(null);
+
+const AUTO_REFRESH_INTERVAL_MS = 30_000;
 
 function createInitialFilter(allowedRegions: KabupatenOption[]): RegionFilterState {
   const firstRegion = allowedRegions[0];
@@ -90,7 +91,7 @@ export function ConsoleProvider({
 }) {
   const allowedRegions = useMemo(
     () =>
-      SIMULATED_REGIONS.filter((region) =>
+      OPERATIONAL_REGIONS.filter((region) =>
         operator.allowedKabupatenIds.includes(region.id)
       ),
     [operator.allowedKabupatenIds]
@@ -99,13 +100,29 @@ export function ConsoleProvider({
   const [filter, setFilter] = useState<RegionFilterState>(() =>
     createInitialFilter(allowedRegions)
   );
-  const [faultMode, setFaultMode] = useState<DemoFaultMode>("normal");
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(
-    "2026-12-10T21:20:00+07:00"
-  );
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState<number>(0);
   const [broadcastBatches, setBroadcastBatches] = useState<BroadcastBatchRecord[]>(
-    INITIAL_BROADCAST_BATCHES
+    INITIAL_OPERATIONAL_BROADCAST_BATCHES
   );
+
+  useEffect(() => {
+    const initTimer = window.setTimeout(() => {
+      setLastRefreshedAt(new Date().toISOString());
+    }, 0);
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setLastRefreshedAt(new Date().toISOString());
+        setRefreshTick((prev) => prev + 1);
+      }
+    }, AUTO_REFRESH_INTERVAL_MS);
+
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(intervalId);
+    };
+  }, []);
 
   const setKabupatenId = useCallback(
     (kabupatenId: string) => {
@@ -145,11 +162,11 @@ export function ConsoleProvider({
 
   const resetRegionFilter = useCallback(() => {
     setFilter(createInitialFilter(allowedRegions));
-    setFaultMode("normal");
   }, [allowedRegions]);
 
   const refreshNow = useCallback(() => {
     setLastRefreshedAt(new Date().toISOString());
+    setRefreshTick((prev) => prev + 1);
   }, []);
 
   const addBroadcastBatch = useCallback((batch: BroadcastBatchRecord) => {
@@ -164,18 +181,19 @@ export function ConsoleProvider({
 
   const scopedMembers = useMemo(
     () =>
-      SIMULATED_MEMBERS.filter((m) =>
+      OPERATIONAL_MEMBERS.filter((m) =>
         isMemberInScope(m, operator.allowedKabupatenIds)
       ),
     [operator.allowedKabupatenIds]
   );
 
-  const filteredMembers = useMemo(() => {
-    if (faultMode === "empty") return [];
-    return scopedMembers.filter((m) =>
-      matchesRegionFilter(m, filter, operator.allowedKabupatenIds)
-    );
-  }, [faultMode, scopedMembers, filter, operator.allowedKabupatenIds]);
+  const filteredMembers = useMemo(
+    () =>
+      scopedMembers.filter((m) =>
+        matchesRegionFilter(m, filter, operator.allowedKabupatenIds)
+      ),
+    [scopedMembers, filter, operator.allowedKabupatenIds]
+  );
 
   const uniqueFilteredMembers = useMemo(
     () => getUniqueMembers(filteredMembers),
@@ -183,9 +201,9 @@ export function ConsoleProvider({
   );
 
   const scopedFamilies = useMemo(() => {
-    return SIMULATED_FAMILY_CIRCLES.map((circle) => {
+    return OPERATIONAL_FAMILY_CIRCLES.map((circle) => {
       const members = circle.memberIds
-        .map((id) => SIMULATED_MEMBERS.find((m) => m.id === id))
+        .map((id) => OPERATIONAL_MEMBERS.find((m) => m.id === id))
         .filter((m): m is FamilyMemberRecord => Boolean(m))
         .filter((m) => isMemberInScope(m, operator.allowedKabupatenIds));
 
@@ -213,8 +231,6 @@ export function ConsoleProvider({
   }, [operator.allowedKabupatenIds]);
 
   const filteredFamilies = useMemo(() => {
-    if (faultMode === "empty") return [];
-
     return scopedFamilies
       .map((entry) => {
         const matchingMembers = entry.visibleMembers.filter((m) =>
@@ -245,10 +261,10 @@ export function ConsoleProvider({
         };
       })
       .filter((entry): entry is ScopedFamilyView => Boolean(entry));
-  }, [faultMode, scopedFamilies, filter, operator.allowedKabupatenIds]);
+  }, [scopedFamilies, filter, operator.allowedKabupatenIds]);
 
   const scopedHazards = useMemo(() => {
-    return SIMULATED_MAGMA_HAZARDS.filter((hazard) => {
+    return OPERATIONAL_MAGMA_HAZARDS.filter((hazard) => {
       if (!operator.allowedKabupatenIds.includes(hazard.kabupatenId)) {
         return false;
       }
@@ -284,9 +300,8 @@ export function ConsoleProvider({
       setKecamatanId,
       updateRadiusFilter,
       resetRegionFilter,
-      faultMode,
-      setFaultMode,
       lastRefreshedAt,
+      refreshTick,
       refreshNow,
       scopedMembers,
       filteredMembers,
@@ -307,8 +322,8 @@ export function ConsoleProvider({
       setKecamatanId,
       updateRadiusFilter,
       resetRegionFilter,
-      faultMode,
       lastRefreshedAt,
+      refreshTick,
       refreshNow,
       scopedMembers,
       filteredMembers,

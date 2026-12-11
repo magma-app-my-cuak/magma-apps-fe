@@ -1,4 +1,4 @@
-import { INITIAL_BROADCAST_BATCHES } from "@/lib/data/simulationDataset";
+import { INITIAL_OPERATIONAL_BROADCAST_BATCHES } from "@/lib/data/operatorDataset";
 import type { BroadcastBatchRecord, OperatorSession } from "@/types/cuak";
 
 interface BroadcastStoreState {
@@ -22,7 +22,7 @@ function cloneBatch(batch: BroadcastBatchRecord): BroadcastBatchRecord {
 }
 
 function createSeededState(): BroadcastStoreState {
-  const seededBatches = INITIAL_BROADCAST_BATCHES.map((batch) => ({
+  const seededBatches = INITIAL_OPERATIONAL_BROADCAST_BATCHES.map((batch) => ({
     ...cloneBatch(batch),
     allowedKabupatenIds: ["kab-lumajang", "kab-malang"],
     operatorId: "op-sim-lmj-01",

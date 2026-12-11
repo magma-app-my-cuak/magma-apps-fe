@@ -3,12 +3,17 @@ import { createExternalClient } from "@/lib/api/external/createExternalClient";
 import type { ParsedCartoTileParams } from "@/lib/geo/cartoTileParams";
 
 const CARTO_TILE_SUBDOMAINS = ["a", "b", "c", "d"] as const;
+const ALLOWED_RASTER_CONTENT_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+]);
 
 const CARTO_TILE_CLIENTS = CARTO_TILE_SUBDOMAINS.map((shard) =>
   createExternalClient(
     `https://${shard}.basemaps.cartocdn.com`,
     "CARTO_TILE_BASE_URL",
-    { Accept: "image/png,image/*;q=0.8" }
+    { Accept: "image/png,image/jpeg,image/webp" }
   )
 );
 
@@ -18,10 +23,7 @@ export interface CartoTileResult {
 }
 
 function getCartoApiKey(): string | undefined {
-  const raw =
-    process.env.CARTO_API_KEY?.trim() ||
-    process.env.VITE_CARTO_API_KEY?.trim() ||
-    "";
+  const raw = process.env.CARTO_API_KEY?.trim() || "";
   return raw.length > 0 ? raw : undefined;
 }
 
@@ -42,21 +44,35 @@ export async function fetchCartoPositronTile(
       timeout: 10000,
     });
 
-    const headerType = response.headers["content-type"];
+    const rawHeaderType = response.headers["content-type"];
     const contentType =
-      typeof headerType === "string" && headerType.startsWith("image/")
-        ? headerType
-        : "image/png";
+      typeof rawHeaderType === "string"
+        ? (rawHeaderType.split(";")[0]?.trim().toLowerCase() ?? "")
+        : "";
+    if (!ALLOWED_RASTER_CONTENT_TYPES.has(contentType)) {
+      throw new CartoTileError(502, "Format tile basemap CARTO tidak valid.");
+    }
+
+    const bytes = new Uint8Array(response.data);
+    if (bytes.byteLength === 0) {
+      throw new CartoTileError(502, "Payload tile basemap CARTO kosong.");
+    }
 
     return {
-      bytes: new Uint8Array(response.data),
+      bytes,
       contentType,
     };
   } catch (error: unknown) {
+    if (error instanceof CartoTileError) {
+      throw error;
+    }
     if (axios.isAxiosError(error) && error.code === "ECONNABORTED") {
       throw new CartoTileError(504, "Permintaan tile basemap CARTO timeout.");
     }
-    throw new CartoTileError(502, "Tile basemap CARTO sedang tidak dapat dijangkau.");
+    throw new CartoTileError(
+      502,
+      "Tile basemap CARTO sedang tidak dapat dijangkau."
+    );
   }
 }
 

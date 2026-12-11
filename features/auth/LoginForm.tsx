@@ -2,31 +2,18 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ShieldCheckIcon, SosBeaconIcon } from "@/components/ui/Icons";
+import { SosBeaconIcon } from "@/components/ui/Icons";
 import { apiClient } from "@/lib/api/client";
 import { normalizeApiError } from "@/lib/api/errors";
 
-type ScenarioProfile =
-  | "operator_lumajang"
-  | "operator_sleman"
-  | "mobile_denied";
-
 export function LoginForm({ sessionExpired }: { sessionExpired: boolean }) {
   const router = useRouter();
-  const [identifier, setIdentifier] = useState("operator.lumajang@simulasi.cuak");
+  const [identifier, setIdentifier] = useState("");
   const [passcode, setPasscode] = useState("");
-  const [scenarioProfile, setScenarioProfile] =
-    useState<ScenarioProfile>("operator_lumajang");
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(
     sessionExpired ? "Sesi operator berakhir. Silakan masuk kembali." : null
   );
-
-  function selectScenario(profile: ScenarioProfile, email: string) {
-    setScenarioProfile(profile);
-    setIdentifier(email);
-    setErrorMessage(null);
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,9 +32,8 @@ export function LoginForm({ sessionExpired }: { sessionExpired: boolean }) {
     setSubmitting(true);
     try {
       await apiClient.post("/auth/login", {
-        identifier,
+        identifier: identifier.trim(),
         passcode,
-        scenarioProfile,
       });
       router.push("/dashboard");
       router.refresh();
@@ -63,10 +49,10 @@ export function LoginForm({ sessionExpired }: { sessionExpired: boolean }) {
 
   return (
     <div className="rounded-lg border border-border bg-surface p-6 shadow-xs sm:p-8">
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-3">
         <span
           aria-hidden="true"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-obsidian"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-obsidian"
         >
           CK
         </span>
@@ -81,7 +67,7 @@ export function LoginForm({ sessionExpired }: { sessionExpired: boolean }) {
       {errorMessage ? (
         <div
           role="alert"
-          className="mt-4 flex items-start gap-2.5 rounded-lg border border-status-sos/30 bg-status-sos-soft p-3 text-sm text-status-sos"
+          className="mt-5 flex items-start gap-2.5 rounded-lg border border-status-sos/30 bg-status-sos-soft p-3 text-sm font-medium text-status-sos"
         >
           <SosBeaconIcon className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{errorMessage}</span>
@@ -104,8 +90,8 @@ export function LoginForm({ sessionExpired }: { sessionExpired: boolean }) {
             required
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
-            placeholder="operator.wilayah@simulasi.cuak"
-            className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-muted"
+            placeholder="operator.wilayah@cuak.id"
+            className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-muted focus:border-navy"
           />
         </div>
 
@@ -126,73 +112,28 @@ export function LoginForm({ sessionExpired }: { sessionExpired: boolean }) {
             value={passcode}
             onChange={(e) => setPasscode(e.target.value)}
             placeholder="Minimal 6 karakter"
-            className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-muted"
+            className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-muted focus:border-navy"
           />
-        </div>
-
-        <div>
-          <span className="block text-sm font-semibold text-navy">
-            Skenario Akses Simulasi
-          </span>
-          <div className="mt-2 grid gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                selectScenario(
-                  "operator_lumajang",
-                  "operator.lumajang@simulasi.cuak"
-                )
-              }
-              className={`flex min-h-11 items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-semibold transition ${
-                scenarioProfile === "operator_lumajang"
-                  ? "border-primary-strong bg-primary-soft text-primary-strong"
-                  : "border-border bg-surface text-ink hover:bg-canvas"
-              }`}
-            >
-              <span>Operator Simulasi Jawa Timur (Kab. Lumajang &amp; Malang)</span>
-              <ShieldCheckIcon className="h-4 w-4 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                selectScenario("operator_sleman", "operator.sleman@simulasi.cuak")
-              }
-              className={`flex min-h-11 items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-semibold transition ${
-                scenarioProfile === "operator_sleman"
-                  ? "border-primary-strong bg-primary-soft text-primary-strong"
-                  : "border-border bg-surface text-ink hover:bg-canvas"
-              }`}
-            >
-              <span>Operator Simulasi DIY (Khusus Kab. Sleman)</span>
-              <ShieldCheckIcon className="h-4 w-4 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                selectScenario("mobile_denied", "warga.mobile@simulasi.cuak")
-              }
-              className={`flex min-h-11 items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-semibold transition ${
-                scenarioProfile === "mobile_denied"
-                  ? "border-status-sos bg-status-sos-soft text-status-sos"
-                  : "border-border bg-surface text-ink hover:bg-canvas"
-              }`}
-            >
-              <span>Uji Akun Mobile Biasa (Harus Ditolak 403)</span>
-              <SosBeaconIcon className="h-4 w-4 shrink-0" />
-            </button>
-          </div>
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary-strong px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-navy disabled:opacity-60"
+          className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary-strong px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-navy disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? "Memverifikasi Sesi..." : "Masuk ke Command Center"}
         </button>
       </form>
+
+      <div className="mt-5 rounded-lg border border-border bg-canvas px-3.5 py-3 text-xs text-ink">
+        <p className="font-semibold text-navy">Akun Operator Prototipe</p>
+        <p className="mt-1 font-mono text-muted">
+          operator.lumajang@cuak.id / operator.sleman@cuak.id
+        </p>
+        <p className="mt-1 text-muted">
+          Gunakan kata sandi minimal 6 karakter sesuai akun yang terdaftar.
+        </p>
+      </div>
     </div>
   );
 }

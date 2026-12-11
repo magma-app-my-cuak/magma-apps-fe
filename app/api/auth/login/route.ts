@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE_NAME } from "@/lib/auth/session";
-import { OPERATOR_PROFILES } from "@/lib/data/simulationDataset";
+import {
+  OPERATOR_ACCOUNTS,
+  resolveOperatorProfileByIdentifier,
+  SESSION_COOKIE_NAME,
+} from "@/lib/auth/constants";
+import { assertSameOrigin, OriginGuardError } from "@/lib/auth/originGuard";
 import { loginPayloadSchema } from "@/lib/validation/schemas";
 
 const NO_STORE_HEADERS = {
@@ -8,6 +12,20 @@ const NO_STORE_HEADERS = {
 };
 
 export async function POST(request: Request) {
+  try {
+    assertSameOrigin(request);
+  } catch (error: unknown) {
+    return NextResponse.json(
+      {
+        message:
+          error instanceof OriginGuardError
+            ? error.message
+            : "Origin permintaan tidak diizinkan.",
+      },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -20,15 +38,26 @@ export async function POST(request: Request) {
 
   const parsed = loginPayloadSchema.safeParse(body);
   if (!parsed.success) {
-    const firstIssue = parsed.error.issues[0]?.message ?? "Data login tidak valid.";
+    const firstIssue =
+      parsed.error.issues[0]?.message ?? "Data login tidak valid.";
     return NextResponse.json(
       { message: firstIssue },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
-  const profile = OPERATOR_PROFILES[parsed.data.scenarioProfile];
+  const profileKey = resolveOperatorProfileByIdentifier(parsed.data.identifier);
+  if (!profileKey) {
+    return NextResponse.json(
+      {
+        message:
+          "Kredensial operator tidak dikenali. Periksa kembali email atau username Anda.",
+      },
+      { status: 401, headers: NO_STORE_HEADERS }
+    );
+  }
 
+  const profile = OPERATOR_ACCOUNTS[profileKey];
   if (profile.role !== "operator") {
     return NextResponse.json(
       {
@@ -41,10 +70,7 @@ export async function POST(request: Request) {
 
   const response = NextResponse.json(
     {
-      operator: {
-        ...profile,
-        email: parsed.data.identifier,
-      },
+      operator: profile,
     },
     { status: 200, headers: NO_STORE_HEADERS }
   );
@@ -53,7 +79,7 @@ export async function POST(request: Request) {
     request.headers.get("x-forwarded-proto") === "https" ||
     request.url.startsWith("https://");
 
-  response.cookies.set(SESSION_COOKIE_NAME, parsed.data.scenarioProfile, {
+  response.cookies.set(SESSION_COOKIE_NAME, profileKey, {
     httpOnly: true,
     sameSite: "lax",
     secure: isHttps,

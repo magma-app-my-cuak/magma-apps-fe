@@ -1,10 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-
-const SESSION_COOKIE_NAME = "cuak_operator_session";
-const VALID_OPERATOR_SESSIONS = new Set([
-  "operator_lumajang",
-  "operator_sleman",
-]);
+import {
+  SESSION_COOKIE_NAME,
+  VALID_OPERATOR_SESSIONS,
+} from "@/lib/auth/constants";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",

@@ -97,9 +97,9 @@ function getSecondsUntilNextUtcDay(nowMs: number): number {
 
 function buildRateLimitedNotice(retryAfterSeconds: number, hasStaleCache: boolean): string {
   if (hasStaleCache) {
-    return `Batas permintaan API MAGMA tercapai (429). Menampilkan data cache terakhir — coba lagi dalam ${retryAfterSeconds} detik.`;
+    return `Batas permintaan API MAGMA tercapai (429). Menampilkan data cache terakhir, coba lagi dalam ${retryAfterSeconds} detik.`;
   }
-  return `Batas permintaan API MAGMA tercapai (429). Data sementara tidak tersedia — coba lagi dalam ${retryAfterSeconds} detik.`;
+  return `Batas permintaan API MAGMA tercapai (429). Data sementara tidak tersedia, coba lagi dalam ${retryAfterSeconds} detik.`;
 }
 
 function extractUpstreamFailure(error: unknown): {

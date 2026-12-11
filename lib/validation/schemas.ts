@@ -8,11 +8,9 @@ export const loginPayloadSchema = z.object({
   passcode: z
     .string()
     .min(6, "Kata sandi minimal 6 karakter."),
-  scenarioProfile: z.enum([
-    "operator_lumajang",
-    "operator_sleman",
-    "mobile_denied",
-  ]),
+  scenarioProfile: z
+    .enum(["operator_lumajang", "operator_sleman", "mobile_denied"])
+    .optional(),
 });
 
 export type LoginPayloadInput = z.infer<typeof loginPayloadSchema>;
