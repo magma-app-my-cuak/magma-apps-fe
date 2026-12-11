@@ -14,7 +14,7 @@ export const loginPayloadSchema = z.object({
   passcode: z
     .string()
     .min(6, "Kata sandi minimal 6 karakter."),
-  scenarioProfile: scenarioProfileSchema,
+  scenarioProfile: scenarioProfileSchema.optional(),
 });
 
 export type LoginPayloadInput = z.infer<typeof loginPayloadSchema>;

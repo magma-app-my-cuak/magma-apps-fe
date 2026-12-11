@@ -42,7 +42,7 @@ export const BASEMAP_OPTIONS: readonly BasemapConfig[] = [
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     maxZoom: 18,
     attribution:
-      'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a> — Source: Esri, Maxar, Earthstar Geographics',
+      'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a> - Source: Esri, Maxar, Earthstar Geographics',
   },
 ];
 

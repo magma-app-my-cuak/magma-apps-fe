@@ -2,15 +2,22 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useState } from "react";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/ui/StateViews";
+import { useCallback, useMemo, useState } from "react";
 import { useConsole } from "@/features/console/ConsoleContext";
-import type { MapZoomCommand } from "@/features/monitoring/HazardMapCanvas";
-import { MapBasemapSwitcher } from "@/features/monitoring/MapBasemapSwitcher";
-import { MapInspectorDrawer } from "@/features/monitoring/MapInspectorDrawer";
-import { MapLegendOverlay } from "@/features/monitoring/MapLegendOverlay";
-import type { BasemapId } from "@/features/monitoring/mapBasemaps";
-import { SIMULATED_FAMILY_CIRCLES } from "@/lib/data/simulationDataset";
+import { DistancePanel } from "@/features/monitoring/DistancePanel";
+import { HazardInspectorPanel } from "@/features/monitoring/HazardInspectorPanel";
+import { MonitoringStatusBanners } from "@/features/monitoring/MonitoringStatusBanners";
+import { MyLocationPanel } from "@/features/monitoring/MyLocationPanel";
+import { VolcanoDetailCard } from "@/features/monitoring/VolcanoDetailCard";
+import { useMagmaData } from "@/features/monitoring/hooks/useMagmaData";
+import { useMyLocationCheck } from "@/features/monitoring/hooks/useMyLocationCheck";
+import {
+  calculateMemberHazardDistances,
+  formatDistanceKm,
+  isValidCoordinatePair,
+} from "@/lib/geo/distanceCalc";
+import { VSI_WMS_CATALOG } from "@/lib/geo/wmsConfig";
+import type { WmsLayerLoadState } from "@/types/cuak";
 
 const DynamicHazardMapCanvas = dynamic(
   () =>
@@ -20,11 +27,15 @@ const DynamicHazardMapCanvas = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-full w-full animate-pulse items-center justify-center bg-canvas p-6 text-sm text-muted">
-        Memuat kanvas peta geohazard MAGMA...
+      <div className="h-[calc(100dvh-12rem)] min-h-[520px] w-full animate-pulse border-b border-border bg-surface p-6 text-sm text-muted lg:h-[calc(100dvh-9.5rem)]">
+        Memuat kanvas peta interaktif &amp; layer geohazard VSI...
       </div>
     ),
   }
+);
+
+const DEFAULT_WMS_LAYERS = VSI_WMS_CATALOG.filter((l) => l.defaultEnabled).map(
+  (l) => l.qualifiedName
 );
 
 export function MonitoringView() {
@@ -32,310 +43,333 @@ export function MonitoringView() {
     filter,
     updateRadiusFilter,
     resetRegionFilter,
-    faultMode,
-    setFaultMode,
+    refreshTick,
     uniqueFilteredMembers,
+    scopedFamilies,
     scopedHazards,
-    activeRegionLabel,
   } = useConsole();
+
+  const magma = useMagmaData(refreshTick);
+  const locationCheck = useMyLocationCheck();
 
   const [showHazardLayer, setShowHazardLayer] = useState(true);
   const [showMemberLayer, setShowMemberLayer] = useState(true);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [selectedHazardId, setSelectedHazardId] = useState<string | null>(null);
-  const [basemapId, setBasemapId] = useState<BasemapId>("osm");
-  const [zoomLevel, setZoomLevel] = useState(11);
-  const [zoomCommand, setZoomCommand] = useState<MapZoomCommand | null>(null);
-  const [controlsOpen, setControlsOpen] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [enabledWmsLayers, setEnabledWmsLayers] =
+    useState<string[]>(DEFAULT_WMS_LAYERS);
+  const [wmsStatusMap, setWmsStatusMap] = useState<
+    Record<string, WmsLayerLoadState>
+  >({});
+  const [wmsRetryTokens, setWmsRetryTokens] = useState<Record<string, number>>(
+    {}
+  );
+  const [wmsCheckedAt, setWmsCheckedAt] = useState<string | null>(null);
+  const [basemapError, setBasemapError] = useState(false);
 
-  function dispatchZoom(type: MapZoomCommand["type"]) {
-    setZoomCommand((prev) => ({ type, seq: (prev?.seq ?? 0) + 1 }));
-  }
+  const handleWmsStatusChange = useCallback(
+    (layerId: string, state: WmsLayerLoadState) => {
+      setWmsStatusMap((prev) => ({ ...prev, [layerId]: state }));
+      setWmsCheckedAt(new Date().toISOString());
+    },
+    []
+  );
 
-  if (faultMode === "loading") {
-    return (
-      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
-        <LoadingPanel label="Memuat koordinat warga terakhir dan layer bahaya geologi..." />
-      </div>
+  const handleToggleWmsLayer = useCallback((layerId: string) => {
+    setEnabledWmsLayers((prev) =>
+      prev.includes(layerId)
+        ? prev.filter((id) => id !== layerId)
+        : [...prev, layerId]
     );
-  }
+  }, []);
 
-  if (faultMode === "error") {
-    return (
-      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
-        <ErrorPanel
-          title="Gagal memuat data monitoring lokasi"
-          message="Koneksi ke layanan lokasi gagal pada skenario uji. Coba muat ulang untuk kembali ke mode normal."
-          onRetry={resetRegionFilter}
-        />
-      </div>
+  const handleRetryWmsLayer = useCallback((layerId: string) => {
+    setWmsStatusMap((prev) => ({ ...prev, [layerId]: "loading" }));
+    setWmsCheckedAt(new Date().toISOString());
+    setEnabledWmsLayers((prev) =>
+      prev.includes(layerId) ? prev : [...prev, layerId]
     );
-  }
+    setWmsRetryTokens((prev) => ({
+      ...prev,
+      [layerId]: (prev[layerId] ?? 0) + 1,
+    }));
+  }, []);
 
-  const magmaUnavailable = faultMode === "magma_down";
-  const isEmpty = faultMode === "empty" || uniqueFilteredMembers.length === 0;
-
-  const selectedMember =
-    uniqueFilteredMembers.find((m) => m.id === selectedMemberId) ??
-    uniqueFilteredMembers[0] ??
-    null;
+  const handleSetRadiusCenter = useCallback(
+    (lat: number, lng: number) => {
+      updateRadiusFilter({
+        useRadiusFilter: true,
+        radiusCenterLat: lat,
+        radiusCenterLng: lng,
+      });
+    },
+    [updateRadiusFilter]
+  );
 
   const selectedHazard =
     scopedHazards.find((h) => h.id === selectedHazardId) ??
     scopedHazards[0] ??
     null;
 
+  const memberDistances = useMemo(
+    () =>
+      calculateMemberHazardDistances(uniqueFilteredMembers, scopedHazards, {
+        selectedHazardId: selectedHazard?.id ?? null,
+        magmaUnavailable: false,
+        selectionCenter: filter.useRadiusFilter
+          ? { lat: filter.radiusCenterLat, lng: filter.radiusCenterLng }
+          : null,
+      }),
+    [
+      uniqueFilteredMembers,
+      scopedHazards,
+      selectedHazard?.id,
+      filter.useRadiusFilter,
+      filter.radiusCenterLat,
+      filter.radiusCenterLng,
+    ]
+  );
+
+  const selectedMember = useMemo(
+    () =>
+      uniqueFilteredMembers.find((m) => m.id === selectedMemberId) ?? null,
+    [uniqueFilteredMembers, selectedMemberId]
+  );
+
+  const distanceLine = useMemo(() => {
+    if (!selectedMember) return null;
+    const activeRow =
+      memberDistances.find((row) => row.memberId === selectedMember.id) ?? null;
+    if (
+      !activeRow ||
+      !activeRow.hasCoordinates ||
+      activeRow.distanceToTargetKm === null
+    ) {
+      return null;
+    }
+
+    const hazardObj = scopedHazards.find(
+      (h) => h.id === activeRow.targetHazardId
+    );
+    if (
+      !hazardObj ||
+      !isValidCoordinatePair(
+        selectedMember.location.latitude,
+        selectedMember.location.longitude
+      ) ||
+      !isValidCoordinatePair(hazardObj.latitude, hazardObj.longitude)
+    ) {
+      return null;
+    }
+
+    return {
+      fromLat: selectedMember.location.latitude as number,
+      fromLng: selectedMember.location.longitude as number,
+      toLat: hazardObj.latitude,
+      toLng: hazardObj.longitude,
+      label: formatDistanceKm(activeRow.distanceToTargetKm),
+    };
+  }, [memberDistances, selectedMember, scopedHazards]);
+
+  const selectedVolcano = useMemo(
+    () =>
+      magma.selectedVolcanoCode
+        ? (magma.volcanoes.find((v) => v.code === magma.selectedVolcanoCode) ??
+          null)
+        : null,
+    [magma.volcanoes, magma.selectedVolcanoCode]
+  );
+
+  const selectedEarthquake = useMemo(
+    () =>
+      magma.selectedEarthquakeId
+        ? (magma.earthquakes.find(
+            (eq) => eq.id === magma.selectedEarthquakeId
+          ) ?? null)
+        : null,
+    [magma.earthquakes, magma.selectedEarthquakeId]
+  );
+
+  const hasUnavailableWms = enabledWmsLayers.some(
+    (id) => wmsStatusMap[id] === "unavailable"
+  );
+
   const parentFamily = selectedMember
-    ? (SIMULATED_FAMILY_CIRCLES.find((c) =>
-        c.memberIds.includes(selectedMember.id)
-      ) ?? null)
+    ? (scopedFamilies.find((entry) =>
+        entry.circle.memberIds.includes(selectedMember.id)
+      )?.circle ?? null)
     : null;
 
   const unlocatedCount = uniqueFilteredMembers.filter(
-    (m) => m.location.latitude === null || m.location.longitude === null
+    (m) =>
+      m.location.latitude === null ||
+      m.location.longitude === null ||
+      m.location.freshness === "unavailable"
   ).length;
 
+  const magmaUnavailable = magma.combinedStatus.allUnavailable;
+  const isLocalReferenceFallback = magma.volcanoes.length === 0;
+
   return (
-    <div className="relative h-[calc(100dvh-9rem)] min-h-[540px] w-full overflow-hidden bg-canvas lg:h-[calc(100dvh-4rem)]">
-      {/* Full-bleed Leaflet Map Canvas */}
+    <div className="w-full">
+      <div className="flex flex-col gap-3 border-b border-border bg-surface px-4 py-3 lg:flex-row lg:items-center lg:justify-between lg:px-6">
+        <div>
+          <h1 className="text-xl font-bold text-navy lg:text-2xl">
+            Monitoring Peta MAGMA Indonesia &amp; Wilayah Warga
+          </h1>
+          <p className="mt-0.5 text-xs text-muted sm:text-sm">
+            Data gunung api dan gempabumi MAGMA Open API v2, layer WMS VSI ESDM, marker GPS warga, serta inspeksi paparan titik peta.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={magma.refresh}
+            disabled={magma.isRefreshing}
+            className="min-h-11 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-primary-strong disabled:opacity-60"
+          >
+            {magma.isRefreshing ? "Menyegarkan..." : "Segarkan Data MAGMA"}
+          </button>
+
+          <Link
+            href="/broadcast"
+            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary-strong px-4 py-2 text-xs font-semibold text-white transition hover:bg-navy"
+          >
+            Targetkan Broadcast Wilayah Ini
+          </Link>
+        </div>
+      </div>
+
       <DynamicHazardMapCanvas
-        members={isEmpty ? [] : uniqueFilteredMembers}
+        fullBleed
+        heightClassName="h-[calc(100dvh-12rem)] min-h-[520px] lg:h-[calc(100dvh-9.5rem)]"
+        members={uniqueFilteredMembers}
         hazards={scopedHazards}
         filter={filter}
         magmaUnavailable={magmaUnavailable}
         showHazardLayer={showHazardLayer}
         showMemberLayer={showMemberLayer}
+        enabledWmsLayers={enabledWmsLayers}
+        wmsRetryTokens={wmsRetryTokens}
         selectedMemberId={selectedMember?.id ?? null}
         selectedHazardId={selectedHazard?.id ?? null}
-        basemapId={basemapId}
-        zoomCommand={zoomCommand}
-        onZoomChange={setZoomLevel}
-        onSelectMember={(id) => {
-          setSelectedMemberId(id);
-          setInspectorOpen(true);
-        }}
+        volcanoes={magma.volcanoes}
+        earthquakes={magma.earthquakes}
+        selectedVolcanoCode={magma.selectedVolcanoCode}
+        selectedEarthquakeId={magma.selectedEarthquakeId}
+        checkedLocation={locationCheck.checkedLocation}
+        distanceLine={distanceLine}
+        onWmsStatusChange={handleWmsStatusChange}
+        onBasemapError={setBasemapError}
+        onSelectMember={(id) => setSelectedMemberId(id)}
         onSelectHazard={(id) => {
           setSelectedHazardId(id);
-          setInspectorOpen(true);
-          const hazard = scopedHazards.find((item) => item.id === id);
-          if (hazard && filter.useRadiusFilter) {
+          const h = scopedHazards.find((item) => item.id === id);
+          if (h && filter.useRadiusFilter) {
             updateRadiusFilter({
-              radiusCenterLat: hazard.latitude,
-              radiusCenterLng: hazard.longitude,
+              radiusCenterLat: h.latitude,
+              radiusCenterLng: h.longitude,
             });
           }
         }}
+        onSelectVolcano={(code) => {
+          void magma.loadVolcanoDetail(code);
+        }}
+        onSelectEarthquake={(id) => magma.setSelectedEarthquakeId(id)}
+        onMapClick={(lat, lng) => {
+          void locationCheck.checkCoordinates(lat, lng);
+        }}
       />
 
-      {/* Top Floating HUD */}
-      <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2">
-        {/* Left HUD Bar + Collapsible Layer & Radius Panel */}
-        <div className="pointer-events-auto flex max-w-full flex-col items-start gap-2">
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface/95 px-3 py-2 shadow-sm backdrop-blur-xs">
-            <span className="rounded-md bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-obsidian">
-              SIMULASI
-            </span>
-            <div className="min-w-0 pr-1">
-              <h1 className="text-sm font-bold leading-tight text-navy">
-                Monitoring Peta MAGMA
-              </h1>
-              <p className="text-[11px] font-medium text-muted">
-                {activeRegionLabel} · {uniqueFilteredMembers.length} warga
-              </p>
-            </div>
-            <button
-              type="button"
-              aria-expanded={controlsOpen}
-              onClick={() => setControlsOpen((prev) => !prev)}
-              className={`min-h-11 rounded-lg border px-3 text-xs font-semibold transition ${
-                controlsOpen
-                  ? "border-primary-strong bg-primary-soft text-primary-strong"
-                  : "border-border bg-surface text-navy hover:border-navy"
-              }`}
-            >
-              Layer &amp; Radius
-            </button>
-            <Link
-              href="/broadcast"
-              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary-strong px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-navy"
-            >
-              Broadcast
-            </Link>
-          </div>
+      <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 lg:px-6">
+        <MonitoringStatusBanners
+          magmaStatus={magma.combinedStatus}
+          isRefreshing={magma.isRefreshing}
+          onRefreshMagma={magma.refresh}
+          hasUnavailableWms={hasUnavailableWms}
+          enabledWmsLayers={enabledWmsLayers}
+          wmsStatusMap={wmsStatusMap}
+          onRetryWmsLayer={handleRetryWmsLayer}
+          basemapError={basemapError}
+          filter={filter}
+          uniqueFilteredCount={uniqueFilteredMembers.length}
+          onUpdateRadiusFilter={updateRadiusFilter}
+          onResetRegionFilter={resetRegionFilter}
+        />
 
-          {controlsOpen ? (
-            <section
-              aria-label="Kontrol layer dan radius operator"
-              className="w-96 max-w-[calc(100vw-1.5rem)] space-y-3 rounded-lg border border-border bg-surface/95 p-4 shadow-sm backdrop-blur-xs"
-            >
-              <div className="flex flex-col gap-2">
-                <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-navy">
-                  <input
-                    type="checkbox"
-                    checked={showHazardLayer}
-                    onChange={(e) => setShowHazardLayer(e.target.checked)}
-                    className="h-4 w-4 accent-primary-strong"
-                  />
-                  <span>Layer Bahaya MAGMA (Simulasi)</span>
-                </label>
+        {unlocatedCount > 0 ? (
+          <p className="text-xs text-muted">
+            Catatan: {unlocatedCount} warga dalam filter wilayah saat ini tidak memiliki koordinat GPS terakhir sehingga tidak tampil sebagai marker peta.
+          </p>
+        ) : null}
 
-                <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-navy">
-                  <input
-                    type="checkbox"
-                    checked={showMemberLayer}
-                    onChange={(e) => setShowMemberLayer(e.target.checked)}
-                    className="h-4 w-4 accent-primary-strong"
-                  />
-                  <span>Marker Lokasi Warga ({uniqueFilteredMembers.length})</span>
-                </label>
-              </div>
-
-              <div className="space-y-2 rounded-lg border border-border bg-canvas p-3">
-                <label className="inline-flex min-h-9 items-center gap-2 text-xs font-semibold text-navy">
-                  <input
-                    type="checkbox"
-                    checked={filter.useRadiusFilter}
-                    onChange={(e) =>
-                      updateRadiusFilter({ useRadiusFilter: e.target.checked })
-                    }
-                    className="h-4 w-4 accent-primary-strong"
-                  />
-                  <span>Aktifkan Radius Seleksi Operator</span>
-                </label>
-
-                <div className="flex items-center gap-3">
-                  <label htmlFor="operator-radius-km" className="sr-only">
-                    Radius seleksi dalam kilometer
-                  </label>
-                  <input
-                    id="operator-radius-km"
-                    type="range"
-                    min={2}
-                    max={25}
-                    step={1}
-                    disabled={!filter.useRadiusFilter}
-                    value={filter.radiusKm}
-                    onChange={(e) =>
-                      updateRadiusFilter({ radiusKm: Number(e.target.value) })
-                    }
-                    className="flex-1 accent-primary-strong disabled:opacity-50"
-                  />
-                  <span className="font-mono text-xs font-bold text-navy">
-                    {filter.radiusKm} km
-                  </span>
-                </div>
-                <p className="text-[11px] text-muted">
-                  (Area seleksi, bukan radius bahaya resmi)
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setFaultMode(magmaUnavailable ? "normal" : "magma_down")
-                }
-                className="min-h-11 w-full rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy transition hover:border-primary-strong"
-              >
-                {magmaUnavailable
-                  ? "Pulihkan Layer MAGMA (Simulasi)"
-                  : "Uji Layer MAGMA Gagal"}
-              </button>
-            </section>
-          ) : null}
-
-          {magmaUnavailable ? (
-            <div
-              role="alert"
-              className="max-w-md rounded-lg border border-status-warn/30 bg-status-warn-soft p-3 text-xs text-status-warn shadow-sm"
-            >
-              <p className="font-bold">
-                Data bahaya MAGMA tidak tersedia saat ini
-              </p>
-              <p className="mt-1 text-ink">
-                Sesuai prosedur MVP, monitoring lokasi warga dan broadcast SMS tetap berjalan normal. Ketiadaan layer bahaya tidak berarti wilayah aman.
-              </p>
-            </div>
-          ) : null}
-        </div>
-
-        {/* Right Zoom Toolbar + Collapsible Inspector Drawer */}
-        <div className="pointer-events-auto flex max-w-full flex-col items-end gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg border border-border bg-surface/95 p-1.5 shadow-sm backdrop-blur-xs">
-            <button
-              type="button"
-              onClick={() => dispatchZoom("out")}
-              aria-label="Perkecil peta"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-sm font-bold text-navy hover:border-navy"
-            >
-              -
-            </button>
-            <span
-              aria-label={`Tingkat zoom ${zoomLevel}`}
-              className="min-w-12 text-center font-mono text-xs font-semibold text-ink"
-            >
-              Z{zoomLevel}
-            </span>
-            <button
-              type="button"
-              onClick={() => dispatchZoom("in")}
-              aria-label="Perbesar peta"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-sm font-bold text-navy hover:border-navy"
-            >
-              +
-            </button>
-            <button
-              type="button"
-              onClick={() => dispatchZoom("reset")}
-              className="min-h-11 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-navy"
-            >
-              Reset
-            </button>
-            <button
-              type="button"
-              aria-expanded={inspectorOpen}
-              onClick={() => setInspectorOpen((prev) => !prev)}
-              className={`min-h-11 rounded-lg border px-3 text-xs font-semibold transition ${
-                inspectorOpen
-                  ? "border-primary-strong bg-primary-soft text-primary-strong"
-                  : "border-border bg-surface text-navy hover:border-navy"
-              }`}
-            >
-              Detail
-            </button>
-          </div>
-
-          {inspectorOpen ? (
-            <MapInspectorDrawer
-              selectedMember={selectedMember}
-              parentFamily={parentFamily}
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="space-y-4 lg:col-span-2">
+            <DistancePanel
+              distances={memberDistances}
+              selectedMemberId={selectedMember?.id ?? null}
               selectedHazard={selectedHazard}
-              magmaUnavailable={magmaUnavailable}
-              onClose={() => setInspectorOpen(false)}
-            />
-          ) : null}
-        </div>
-      </div>
-
-      {/* Bottom Floating Legend + Basemap Switcher */}
-      <div className="pointer-events-none absolute inset-x-3 bottom-7 z-20 flex flex-wrap items-end justify-between gap-2">
-        <MapLegendOverlay unlocatedCount={unlocatedCount} />
-        <MapBasemapSwitcher value={basemapId} onChange={setBasemapId} />
-      </div>
-
-      {/* Empty Filter Overlay */}
-      {isEmpty ? (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
-          <div className="pointer-events-auto max-w-md shadow-sm">
-            <EmptyPanel
-              title="Tidak ada marker GPS pada filter geografis ini"
-              description="Coba perbesar radius seleksi operator atau reset filter kecamatan/kabupaten."
-              actionLabel="Reset Filter"
-              onAction={resetRegionFilter}
+              isLocalReferenceFallback={isLocalReferenceFallback}
+              useRadiusFilter={filter.useRadiusFilter}
+              onSelectMember={(id) => setSelectedMemberId(id)}
             />
           </div>
+
+          <aside className="space-y-4">
+            <MyLocationPanel
+              checkedLocation={locationCheck.checkedLocation}
+              exposure={locationCheck.exposure}
+              statusMeta={locationCheck.statusMeta}
+              isChecking={locationCheck.isChecking}
+              outOfBoundsError={locationCheck.outOfBoundsError}
+              volcanoes={magma.volcanoes}
+              earthquakes={magma.earthquakes}
+              magmaLoading={magma.isLoading}
+              volcanoFeedStatus={magma.metaMap.volcanoes.sourceStatus}
+              earthquakeFeedStatus={magma.metaMap.earthquakes.sourceStatus}
+              onClear={locationCheck.clearLocationCheck}
+              onSelectVolcano={(code) => {
+                void magma.loadVolcanoDetail(code);
+              }}
+              onSetRadiusCenter={handleSetRadiusCenter}
+            />
+
+            <VolcanoDetailCard
+              selectedVolcano={selectedVolcano}
+              detail={magma.volcanoDetail}
+              loading={magma.volcanoDetailLoading}
+              meta={magma.volcanoDetailMeta}
+              onRetry={(code) => {
+                void magma.loadVolcanoDetail(code, { force: true });
+              }}
+            />
+
+            <HazardInspectorPanel
+              selectedMember={selectedMember}
+              selectedEarthquake={selectedEarthquake}
+              selectedHazard={selectedHazard}
+              scopedHazards={scopedHazards}
+              parentFamily={parentFamily}
+              showHazardLayer={showHazardLayer}
+              showMemberLayer={showMemberLayer}
+              memberCount={uniqueFilteredMembers.length}
+              volcanoCount={magma.volcanoes.length}
+              earthquakeCount={magma.earthquakes.length}
+              magmaStatus={magma.combinedStatus}
+              enabledWmsLayers={enabledWmsLayers}
+              wmsStatusMap={wmsStatusMap}
+              wmsCheckedAt={wmsCheckedAt}
+              onToggleWmsLayer={handleToggleWmsLayer}
+              onRetryWmsLayer={handleRetryWmsLayer}
+              onToggleHazardLayer={setShowHazardLayer}
+              onToggleMemberLayer={setShowMemberLayer}
+              onSelectHazard={(id) => setSelectedHazardId(id)}
+              onClearEarthquake={() => magma.setSelectedEarthquakeId(null)}
+            />
+          </aside>
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }

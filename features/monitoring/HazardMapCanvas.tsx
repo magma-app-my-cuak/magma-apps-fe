@@ -1,373 +1,378 @@
 "use client";
 
-import "leaflet/dist/leaflet.css";
 import L from "leaflet";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  createHazardMarkerElement,
-  createMemberMarkerElement,
-  getHazardAlertColors,
-} from "@/features/monitoring/leafletMarkerElements";
-import {
-  getBasemapConfig,
-  type BasemapId,
-} from "@/features/monitoring/mapBasemaps";
-import type {
-  FamilyMemberRecord,
-  MagmaHazardRecord,
-  RegionFilterState,
-} from "@/types/cuak";
+import "leaflet/dist/leaflet.css";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MapBasemapSwitcher } from "@/features/monitoring/MapBasemapSwitcher";
+import { getBasemapConfig, type BasemapId } from "@/features/monitoring/mapBasemaps";
+import { isValidCoordinatePair } from "@/lib/geo/distanceCalc";
+import { findNearestEarthquake, findNearestVolcano } from "@/lib/geo/nearestHazard";
+import { CARTO_MIN_ZOOM, DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "@/lib/geo/wmsConfig";
+import type { HazardMapCanvasProps } from "@/types/cuak";
+import { HazardMapHeader } from "./HazardMapHeader";
+import { HazardMapLegend } from "./HazardMapLegend";
+import { syncDistanceGroup, syncHazardGroup, syncMemberGroup, syncSelectionGroup } from "./leafletDomHelpers";
+import { syncCheckedLocationGroup, syncEarthquakeGroup, syncRealVolcanoGroup } from "./magmaDomHelpers";
+import { clearWmsRegistry, getRegionCenterPoint, syncWmsRegistryLayers, zoomMapToCluster, type WmsTrackerEntry } from "./wmsLayerHelpers";
 
-export interface MapZoomCommand {
-  type: "in" | "out" | "reset";
-  seq: number;
-}
-
-interface HazardMapCanvasProps {
-  members: FamilyMemberRecord[];
-  hazards: MagmaHazardRecord[];
-  filter: RegionFilterState;
-  magmaUnavailable: boolean;
-  showHazardLayer: boolean;
-  showMemberLayer: boolean;
-  selectedMemberId: string | null;
-  selectedHazardId: string | null;
-  basemapId: BasemapId;
-  zoomCommand: MapZoomCommand | null;
-  onZoomChange: (zoom: number) => void;
-  onSelectMember: (memberId: string) => void;
-  onSelectHazard: (hazardId: string) => void;
+interface VectorGroups {
+  realVolcano: L.LayerGroup;
+  realEarthquake: L.LayerGroup;
+  checkedLocation: L.LayerGroup;
+  hazard: L.LayerGroup;
+  member: L.LayerGroup;
+  selection: L.LayerGroup;
+  distance: L.LayerGroup;
 }
 
 export function HazardMapCanvas({
   members,
   hazards,
   filter,
-  magmaUnavailable,
   showHazardLayer,
   showMemberLayer,
+  enabledWmsLayers,
   selectedMemberId,
   selectedHazardId,
-  basemapId,
-  zoomCommand,
-  onZoomChange,
+  distanceLine = null,
+  heightClassName = "h-112",
+  compact = false,
+  fullBleed = false,
+  volcanoes = [],
+  earthquakes = [],
+  selectedVolcanoCode = null,
+  selectedEarthquakeId = null,
+  checkedLocation = null,
+  wmsRetryTokens = {},
+  onWmsStatusChange,
+  onBasemapError,
   onSelectMember,
   onSelectHazard,
+  onSelectVolcano,
+  onSelectEarthquake,
+  onMapClick,
 }: HazardMapCanvasProps) {
-  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileLayerRef = useRef<L.TileLayer | null>(null);
-  const radiusLayerRef = useRef<L.LayerGroup | null>(null);
-  const hazardLayerRef = useRef<L.LayerGroup | null>(null);
-  const memberLayerRef = useRef<L.LayerGroup | null>(null);
+  const basemapLayerRef = useRef<L.TileLayer | null>(null);
+  const groupsRef = useRef<VectorGroups | null>(null);
+  const wmsRegistryRef = useRef<Map<string, WmsTrackerEntry>>(new Map());
+  const lastFittedScopeRef = useRef<string | null>(null);
+  const basemapLoadedRef = useRef(false);
+  const basemapErrorsRef = useRef(0);
 
-  const [tileErrorCount, setTileErrorCount] = useState(0);
-
-  const onZoomChangeRef = useRef(onZoomChange);
-  const onSelectMemberRef = useRef(onSelectMember);
-  const onSelectHazardRef = useRef(onSelectHazard);
-  const latestScopeRef = useRef({
-    members,
-    hazards,
-    filter,
-    magmaUnavailable,
-    showHazardLayer,
+  const callbacksRef = useRef({
+    onSelectMember,
+    onSelectHazard,
+    onSelectVolcano,
+    onSelectEarthquake,
+    onMapClick,
+    onWmsStatusChange,
+    onBasemapError,
   });
 
+  const [basemapId, setBasemapId] = useState<BasemapId>("osm");
+  const [zoomLevel, setZoomLevel] = useState<number>(DEFAULT_MAP_ZOOM);
+  const [basemapOffline, setBasemapOffline] = useState(false);
+
   useEffect(() => {
-    onZoomChangeRef.current = onZoomChange;
-    onSelectMemberRef.current = onSelectMember;
-    onSelectHazardRef.current = onSelectHazard;
-    latestScopeRef.current = {
-      members,
-      hazards,
-      filter,
-      magmaUnavailable,
-      showHazardLayer,
+    callbacksRef.current = {
+      onSelectMember,
+      onSelectHazard,
+      onSelectVolcano,
+      onSelectEarthquake,
+      onMapClick,
+      onWmsStatusChange,
+      onBasemapError,
     };
   });
 
-  const fitViewportToScope = useCallback(() => {
+  const nearestVolcano = useMemo(
+    () => (checkedLocation ? findNearestVolcano(checkedLocation.lat, checkedLocation.lng, volcanoes) : null),
+    [checkedLocation, volcanoes]
+  );
+
+  const nearestEarthquake = useMemo(
+    () => (checkedLocation ? findNearestEarthquake(checkedLocation.lat, checkedLocation.lng, earthquakes) : null),
+    [checkedLocation, earthquakes]
+  );
+
+  const showLocalFallbackHazards = showHazardLayer && volcanoes.length === 0;
+
+  const handleBasemapChange = useCallback((nextId: BasemapId) => {
+    basemapLoadedRef.current = false;
+    basemapErrorsRef.current = 0;
+    setBasemapOffline(false);
+    callbacksRef.current.onBasemapError?.(false);
+    setBasemapId(nextId);
+  }, []);
+
+  const fitMapToCurrentScope = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    const scope = latestScopeRef.current;
-    const points: L.LatLngExpression[] = [];
-
-    for (const member of scope.members) {
-      if (
-        member.location.latitude !== null &&
-        member.location.longitude !== null
-      ) {
-        points.push([member.location.latitude, member.location.longitude]);
+    const points: [number, number][] = [];
+    for (const m of members) {
+      if (m.location.freshness !== "unavailable" && isValidCoordinatePair(m.location.latitude, m.location.longitude)) {
+        points.push([m.location.latitude as number, m.location.longitude as number]);
       }
     }
 
-    if (!scope.magmaUnavailable && scope.showHazardLayer) {
-      for (const hazard of scope.hazards) {
-        points.push([hazard.latitude, hazard.longitude]);
-      }
+    if (filter.useRadiusFilter && isValidCoordinatePair(filter.radiusCenterLat, filter.radiusCenterLng)) {
+      points.push([filter.radiusCenterLat, filter.radiusCenterLng]);
     }
 
-    if (scope.filter.useRadiusFilter) {
-      points.push([
-        scope.filter.radiusCenterLat,
-        scope.filter.radiusCenterLng,
-      ]);
+    const regionCenter = getRegionCenterPoint(filter.kabupatenId, filter.kecamatanId);
+    if (points.length === 0 && regionCenter) {
+      points.push(regionCenter);
+    }
+
+    if (points.length === 0 && showLocalFallbackHazards) {
+      for (const h of hazards) {
+        if (isValidCoordinatePair(h.latitude, h.longitude)) {
+          points.push([h.latitude, h.longitude]);
+        }
+      }
     }
 
     if (points.length >= 2) {
-      map.fitBounds(L.latLngBounds(points), {
-        padding: [72, 72],
-        maxZoom: 13,
-      });
+      map.fitBounds(L.latLngBounds(points), { padding: compact ? [24, 24] : [40, 40], maxZoom: 13 });
     } else if (points.length === 1) {
-      map.setView(points[0], 12);
+      map.setView(points[0], filter.kecamatanId !== "all" ? 12 : 11);
     } else {
-      map.setView(
-        [scope.filter.radiusCenterLat, scope.filter.radiusCenterLng],
-        12
-      );
+      map.setView([DEFAULT_MAP_CENTER[0], DEFAULT_MAP_CENTER[1]], DEFAULT_MAP_ZOOM);
     }
-  }, []);
+  }, [
+    members,
+    hazards,
+    showLocalFallbackHazards,
+    filter.kabupatenId,
+    filter.kecamatanId,
+    filter.useRadiusFilter,
+    filter.radiusCenterLat,
+    filter.radiusCenterLng,
+    compact,
+  ]);
 
-  // Initialize Leaflet map once on mount
   useEffect(() => {
-    const container = mapContainerRef.current;
-    if (!container || mapRef.current) return;
+    if (!containerRef.current || mapRef.current) return;
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const initialScope = latestScopeRef.current;
-    const map = L.map(container, {
-      center: [
-        initialScope.filter.radiusCenterLat,
-        initialScope.filter.radiusCenterLng,
-      ],
-      zoom: 11,
-      minZoom: 5,
-      maxZoom: 19,
+    const map = L.map(containerRef.current, {
       zoomControl: false,
+      attributionControl: true,
       scrollWheelZoom: true,
       doubleClickZoom: true,
       touchZoom: true,
       boxZoom: true,
       dragging: true,
-      attributionControl: true,
+      center: [DEFAULT_MAP_CENTER[0], DEFAULT_MAP_CENTER[1]],
+      zoom: DEFAULT_MAP_ZOOM,
+      zoomAnimation: !prefersReducedMotion,
+      fadeAnimation: !prefersReducedMotion,
+      markerZoomAnimation: !prefersReducedMotion,
+    });
+    mapRef.current = map;
+
+    groupsRef.current = {
+      realVolcano: L.layerGroup().addTo(map),
+      realEarthquake: L.layerGroup().addTo(map),
+      checkedLocation: L.layerGroup().addTo(map),
+      hazard: L.layerGroup().addTo(map),
+      member: L.layerGroup().addTo(map),
+      selection: L.layerGroup().addTo(map),
+      distance: L.layerGroup().addTo(map),
+    };
+
+    map.on("zoomend", () => setZoomLevel(map.getZoom()));
+    map.on("click", (event: L.LeafletMouseEvent) => {
+      callbacksRef.current.onMapClick?.(event.latlng.lat, event.latlng.lng);
     });
 
-    const radiusGroup = L.layerGroup().addTo(map);
-    const hazardGroup = L.layerGroup().addTo(map);
-    const memberGroup = L.layerGroup().addTo(map);
-
-    mapRef.current = map;
-    radiusLayerRef.current = radiusGroup;
-    hazardLayerRef.current = hazardGroup;
-    memberLayerRef.current = memberGroup;
-
-    const handleZoomEnd = () => {
-      onZoomChangeRef.current(Math.round(map.getZoom()));
-    };
-    map.on("zoomend", handleZoomEnd);
-
-    const observer =
+    const resizeObserver =
       typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(() => {
-            map.invalidateSize({ pan: false });
-          })
+        ? new ResizeObserver(() => map.invalidateSize({ animate: false }))
         : null;
-    observer?.observe(container);
+    resizeObserver?.observe(containerRef.current);
 
+    const wmsRegistry = wmsRegistryRef.current;
     return () => {
-      observer?.disconnect();
-      map.off("zoomend", handleZoomEnd);
+      resizeObserver?.disconnect();
+      if (basemapLayerRef.current) {
+        basemapLayerRef.current.off();
+        basemapLayerRef.current = null;
+      }
+      clearWmsRegistry(map, wmsRegistry);
       map.remove();
       mapRef.current = null;
-      tileLayerRef.current = null;
-      radiusLayerRef.current = null;
-      hazardLayerRef.current = null;
-      memberLayerRef.current = null;
+      groupsRef.current = null;
+      lastFittedScopeRef.current = null;
     };
   }, []);
 
-  // Sync active basemap tile layer
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     const config = getBasemapConfig(basemapId);
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-      tileLayerRef.current = null;
+    if (basemapLayerRef.current) {
+      basemapLayerRef.current.off();
+      map.removeLayer(basemapLayerRef.current);
+      basemapLayerRef.current = null;
     }
 
-    const tileLayer = L.tileLayer(config.url, {
+    const basemap = L.tileLayer(config.url, {
+      minZoom: CARTO_MIN_ZOOM,
       maxZoom: config.maxZoom,
       attribution: config.attribution,
       ...(config.subdomains ? { subdomains: config.subdomains } : {}),
     });
 
-    const handleTileError = () => {
-      setTileErrorCount((count) => count + 1);
-    };
-    const handleTileLoad = () => {
-      setTileErrorCount(0);
-    };
-
-    tileLayer.on("tileerror", handleTileError);
-    tileLayer.on("load", handleTileLoad);
-    tileLayer.addTo(map);
-    tileLayerRef.current = tileLayer;
+    basemap.on("tileload", () => {
+      basemapLoadedRef.current = true;
+      basemapErrorsRef.current = 0;
+      setBasemapOffline(false);
+      callbacksRef.current.onBasemapError?.(false);
+    });
+    basemap.on("tileerror", () => {
+      basemapErrorsRef.current += 1;
+      if (!basemapLoadedRef.current || basemapErrorsRef.current >= 3) {
+        setBasemapOffline(true);
+        callbacksRef.current.onBasemapError?.(true);
+      }
+    });
+    basemap.addTo(map);
+    basemapLayerRef.current = basemap;
 
     if (map.getZoom() > config.maxZoom) {
       map.setZoom(config.maxZoom);
     }
 
     return () => {
-      tileLayer.off("tileerror", handleTileError);
-      tileLayer.off("load", handleTileLoad);
-      if (mapRef.current && tileLayerRef.current === tileLayer) {
-        map.removeLayer(tileLayer);
-        tileLayerRef.current = null;
+      basemap.off();
+      if (mapRef.current && basemapLayerRef.current === basemap) {
+        map.removeLayer(basemap);
+        basemapLayerRef.current = null;
       }
     };
   }, [basemapId]);
 
-  // Refit viewport only when administrative region filter changes
+  const scopeKey = `${filter.kabupatenId}|${filter.kecamatanId}|${filter.useRadiusFilter}`;
   useEffect(() => {
-    fitViewportToScope();
-  }, [filter.kabupatenId, filter.kecamatanId, fitViewportToScope]);
+    if (lastFittedScopeRef.current !== scopeKey) {
+      lastFittedScopeRef.current = scopeKey;
+      fitMapToCurrentScope();
+    }
+  }, [scopeKey, fitMapToCurrentScope]);
 
-  // Respond to HUD zoom button commands
   useEffect(() => {
-    if (!zoomCommand) return;
     const map = mapRef.current;
     if (!map) return;
+    syncWmsRegistryLayers(map, wmsRegistryRef.current, enabledWmsLayers, wmsRetryTokens, (layerId, state) =>
+      callbacksRef.current.onWmsStatusChange?.(layerId, state)
+    );
+  }, [enabledWmsLayers, wmsRetryTokens]);
 
-    if (zoomCommand.type === "in") {
-      map.zoomIn();
-    } else if (zoomCommand.type === "out") {
-      map.zoomOut();
-    } else if (zoomCommand.type === "reset") {
-      fitViewportToScope();
-    }
-  }, [zoomCommand, fitViewportToScope]);
-
-  // Synchronize radius circle, MAGMA hazard layers, and citizen markers
   useEffect(() => {
-    const radiusGroup = radiusLayerRef.current;
-    const hazardGroup = hazardLayerRef.current;
-    const memberGroup = memberLayerRef.current;
-    if (!radiusGroup || !hazardGroup || !memberGroup) return;
-
-    radiusGroup.clearLayers();
-    hazardGroup.clearLayers();
-    memberGroup.clearLayers();
-
-    if (filter.useRadiusFilter) {
-      L.circle([filter.radiusCenterLat, filter.radiusCenterLng], {
-        radius: filter.radiusKm * 1000,
-        color: "#111a4a",
-        weight: 2,
-        dashArray: "6 4",
-        fillColor: "#111a4a",
-        fillOpacity: 0.08,
-        interactive: false,
-      }).addTo(radiusGroup);
-
-      L.circleMarker([filter.radiusCenterLat, filter.radiusCenterLng], {
-        radius: 4,
-        color: "#111a4a",
-        weight: 2,
-        fillColor: "#111a4a",
-        fillOpacity: 1,
-        interactive: false,
-      }).addTo(radiusGroup);
+    const group = groupsRef.current?.realVolcano;
+    if (group) {
+      syncRealVolcanoGroup(group, volcanoes, selectedVolcanoCode, showHazardLayer, (code) =>
+        callbacksRef.current.onSelectVolcano?.(code)
+      );
     }
+  }, [volcanoes, selectedVolcanoCode, showHazardLayer]);
 
-    if (!magmaUnavailable && showHazardLayer) {
-      for (const hazard of hazards) {
-        const { fill, stroke } = getHazardAlertColors(hazard.alertLevel);
-        const selected = selectedHazardId === hazard.id;
+  useEffect(() => {
+    const group = groupsRef.current?.realEarthquake;
+    if (group) {
+      syncEarthquakeGroup(group, earthquakes, selectedEarthquakeId, showHazardLayer, (id) =>
+        callbacksRef.current.onSelectEarthquake?.(id)
+      );
+    }
+  }, [earthquakes, selectedEarthquakeId, showHazardLayer]);
 
-        const zoneCircle = L.circle([hazard.latitude, hazard.longitude], {
-          radius: (hazard.recommendedRadiusKm ?? 4) * 1000,
-          color: stroke,
-          weight: selected ? 3 : 1.75,
-          fillColor: stroke,
-          fillOpacity: fill.includes("0.18") ? 0.18 : 0.15,
-        });
-        zoneCircle.on("click", () => onSelectHazardRef.current(hazard.id));
-        zoneCircle.addTo(hazardGroup);
+  useEffect(() => {
+    const group = groupsRef.current?.checkedLocation;
+    if (group) syncCheckedLocationGroup(group, checkedLocation, nearestVolcano, nearestEarthquake);
+  }, [checkedLocation, nearestVolcano, nearestEarthquake]);
 
-        const marker = L.marker([hazard.latitude, hazard.longitude], {
-          keyboard: true,
-          title: hazard.title,
-          icon: L.divIcon({
-            className: "",
-            html: createHazardMarkerElement(hazard, selected),
-            iconSize: [0, 0],
-            iconAnchor: [0, 0],
-          }),
-        });
-        marker.on("click", () => onSelectHazardRef.current(hazard.id));
-        marker.addTo(hazardGroup);
+  useEffect(() => {
+    const group = groupsRef.current?.hazard;
+    if (group) {
+      syncHazardGroup(group, hazards, selectedHazardId, showLocalFallbackHazards, (id) =>
+        callbacksRef.current.onSelectHazard(id)
+      );
+    }
+  }, [hazards, showLocalFallbackHazards, selectedHazardId]);
+
+  useEffect(() => {
+    const group = groupsRef.current?.member;
+    if (!group) return;
+    syncMemberGroup(group, members, selectedMemberId, showMemberLayer, zoomLevel,
+      (id) => callbacksRef.current.onSelectMember(id),
+      (cluster) => {
+        if (mapRef.current) zoomMapToCluster(mapRef.current, cluster);
       }
-    }
+    );
+  }, [members, showMemberLayer, selectedMemberId, zoomLevel]);
 
-    if (showMemberLayer) {
-      for (const member of members) {
-        if (
-          member.location.latitude === null ||
-          member.location.longitude === null
-        ) {
-          continue;
-        }
-        const selected = selectedMemberId === member.id;
-        const marker = L.marker(
-          [member.location.latitude, member.location.longitude],
-          {
-            keyboard: true,
-            title: member.displayName,
-            icon: L.divIcon({
-              className: "",
-              html: createMemberMarkerElement(member, selected),
-              iconSize: [36, 36],
-              iconAnchor: [18, 18],
-            }),
-          }
-        );
-        marker.on("click", () => onSelectMemberRef.current(member.id));
-        marker.addTo(memberGroup);
-      }
-    }
-  }, [
-    members,
-    hazards,
-    filter.useRadiusFilter,
-    filter.radiusKm,
-    filter.radiusCenterLat,
-    filter.radiusCenterLng,
-    magmaUnavailable,
-    showHazardLayer,
-    showMemberLayer,
-    selectedMemberId,
-    selectedHazardId,
-  ]);
+  useEffect(() => {
+    const group = groupsRef.current?.selection;
+    if (group) syncSelectionGroup(group, filter);
+  }, [filter]);
+
+  useEffect(() => {
+    const group = groupsRef.current?.distance;
+    if (group) syncDistanceGroup(group, distanceLine);
+  }, [distanceLine]);
 
   return (
-    <div className="isolate relative z-0 h-full w-full overflow-hidden bg-[#eef1f6]">
-      <div
-        ref={mapContainerRef}
-        className="h-full w-full"
-        aria-label="Peta interaktif sebaran lokasi warga dan zona bahaya MAGMA"
+    <div
+      className={
+        fullBleed
+          ? "cuak-leaflet-shell overflow-hidden border-b border-border bg-surface"
+          : "cuak-leaflet-shell overflow-hidden rounded-lg border border-border bg-surface"
+      }
+    >
+      <HazardMapHeader
+        compact={compact}
+        zoomLevel={zoomLevel}
+        onZoomOut={() => mapRef.current?.zoomOut()}
+        onZoomIn={() => mapRef.current?.zoomIn()}
+        onReset={fitMapToCurrentScope}
       />
-      {tileErrorCount > 0 ? (
+
+      <div className="relative bg-canvas">
         <div
-          role="status"
-          className="pointer-events-none absolute top-20 left-3 z-10 max-w-sm rounded-lg border border-status-warn/30 bg-status-warn-soft px-3 py-2 text-xs font-medium text-status-warn shadow-sm"
-        >
-          Sebagian tile peta gagal dimuat (cek koneksi). Marker &amp; radius tetap aktif.
-        </div>
-      ) : null}
+          ref={containerRef}
+          role="region"
+          aria-label="Peta interaktif MAGMA Indonesia, layer geohazard VSI WMS, dan inspeksi lokasi"
+          className={`w-full ${heightClassName}`}
+        />
+
+        {!compact ? (
+          <div className="pointer-events-none absolute right-3 bottom-8 z-[450]">
+            <MapBasemapSwitcher value={basemapId} onChange={handleBasemapChange} />
+          </div>
+        ) : null}
+
+        {basemapOffline ? (
+          <div
+            role="status"
+            className="pointer-events-auto absolute top-3 left-3 z-[500] max-w-sm rounded-lg border border-status-warn/40 bg-surface px-3 py-2 text-xs text-ink shadow-sm"
+          >
+            <p className="font-bold text-status-warn">Tile basemap sedang tidak tersedia</p>
+            <p className="mt-0.5 text-[11px] text-muted">
+              Data titik MAGMA dan inspeksi koordinat tetap dapat digunakan.
+            </p>
+          </div>
+        ) : null}
+      </div>
+
+      <HazardMapLegend compact={compact} showLocalFallbackLegend={showLocalFallbackHazards} />
     </div>
   );
 }

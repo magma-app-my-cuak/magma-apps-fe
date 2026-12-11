@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --import ./tests/resolve-ts.mjs --test \"tests/*.test.ts\""
+    "test": "node --experimental-strip-types --import ./tests/resolve-ts.mjs --test \"tests/*.test.ts\"",
+    "test:magma": "node --experimental-strip-types --import ./tests/helpers/tsAliasRegister.mjs --test tests/*.test.mjs",
+    "test:all": "npm test && npm run test:magma"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

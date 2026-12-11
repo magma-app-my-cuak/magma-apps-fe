@@ -55,7 +55,10 @@ describe("Broadcast Editor & History Utilities", () => {
     const alreadyUnconfirmed = invalidateAiConfirmation(aiDraft);
     assert.equal(alreadyUnconfirmed, aiDraft);
 
-    const manualDraft = applyManualTemplateToDraft("hazard_info");
+    const manualDraft = applyManualTemplateToDraft(
+      "hazard_info",
+      BROADCAST_TEMPLATES
+    );
     assert.equal(manualDraft.isAiDraft, false);
     assert.equal(manualDraft.aiDraftConfirmed, false);
     assert.equal(
@@ -63,6 +66,19 @@ describe("Broadcast Editor & History Utilities", () => {
       BROADCAST_TEMPLATES.hazard_info.defaultTitle
     );
     assert.equal(manualDraft.messageBody, BROADCAST_TEMPLATES.hazard_info.body);
+
+    const defaultOperationalDraft = applyManualTemplateToDraft("hazard_info");
+    assert.equal(defaultOperationalDraft.isAiDraft, false);
+    assert.equal(defaultOperationalDraft.aiDraftConfirmed, false);
+    assert.equal(
+      defaultOperationalDraft.internalTitle.includes("[SIMULASI CUAK]"),
+      false
+    );
+    assert.equal(
+      defaultOperationalDraft.messageBody.includes("[SIMULASI CUAK]"),
+      false
+    );
+    assert.ok(defaultOperationalDraft.messageBody.trim().length >= 10);
   });
 
   it("evaluateClientTemplateReadiness mirrors server readiness rules across regions and fault modes", () => {

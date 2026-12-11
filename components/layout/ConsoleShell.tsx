@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   BroadcastWaveIcon,
@@ -17,6 +17,7 @@ import {
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { useConsole } from "@/features/console/ConsoleContext";
 import { apiClient } from "@/lib/api/client";
+import { formatTimeWib } from "@/lib/geo/hazardMath";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: DashboardGridIcon },
@@ -28,13 +29,13 @@ const NAV_ITEMS = [
 
 export function ConsoleShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const {
     operator,
     allowedRegions,
     filter,
     setKabupatenId,
     setKecamatanId,
+    lastRefreshedAt,
     refreshNow,
   } = useConsole();
 
@@ -67,8 +68,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
       }
     }
     function handleUnauthorized() {
-      router.push("/login?reason=expired");
-      router.refresh();
+      // Full reload clears client router cache and Context state on session expiry.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/login?reason=expired");
     }
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("cuak:unauthorized", handleUnauthorized);
@@ -76,7 +78,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("cuak:unauthorized", handleUnauthorized);
     };
-  }, [router]);
+  }, []);
 
   async function handleLogout() {
     if (loggingOut) return;
@@ -84,8 +86,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     try {
       await apiClient.post("/auth/logout");
     } finally {
-      router.push("/login");
-      router.refresh();
+      // Full reload clears client router cache and Context state on logout (PRD W-00 AC).
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/login");
     }
   }
 
@@ -198,18 +201,25 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                 );
               })}
             </nav>
+            <div className="border-t border-border p-4">
+              <p className="text-xs font-semibold text-navy">{operator.name}</p>
+              <p className="mt-0.5 text-xs text-muted">{operator.agencyLabel}</p>
+              <p className="mt-2 font-mono text-[11px] text-muted">
+                Cakupan: {allowedRegions.map((r) => r.name).join(", ")}
+              </p>
+            </div>
           </aside>
         </div>
       ) : null}
 
       {/* Topbar & Main Content */}
       <div className="lg:pl-72">
-        <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur-xs lg:h-16">
+        <header className="sticky top-0 z-20 border-b border-border bg-surface">
           <div
             className={
               isFullBleedMap
-                ? "flex flex-col gap-3 px-4 py-3 md:flex-row md:flex-wrap md:items-center md:justify-between lg:h-full lg:flex-nowrap lg:px-6 lg:py-0"
-                : "mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 md:flex-row md:flex-wrap md:items-center md:justify-between lg:h-full lg:flex-nowrap lg:px-6 lg:py-0"
+                ? "flex min-h-16 flex-col gap-3 px-4 py-3 xl:flex-row xl:items-center xl:justify-between lg:px-6"
+                : "mx-auto flex min-h-16 max-w-7xl flex-col gap-3 px-4 py-3 xl:flex-row xl:items-center xl:justify-between lg:px-6"
             }
           >
             <div className="flex flex-wrap items-center gap-2.5">
@@ -248,10 +258,26 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                   ariaLabel="Filter Kecamatan"
                   className="w-full sm:w-44 lg:w-48"
                 />
+
+                {filter.useRadiusFilter ? (
+                  <span className="inline-flex items-center rounded-md border border-primary-strong/25 bg-primary-soft px-2.5 py-1 font-mono text-xs font-semibold whitespace-nowrap text-primary-strong">
+                    Radius {filter.radiusKm} km
+                  </span>
+                ) : null}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <span
+                aria-live="polite"
+                className="font-mono text-xs whitespace-nowrap text-muted"
+              >
+                Pembaruan:{" "}
+                {lastRefreshedAt
+                  ? formatTimeWib(lastRefreshedAt)
+                  : "Menunggu sinkron"}
+              </span>
+
               <button
                 type="button"
                 onClick={refreshNow}

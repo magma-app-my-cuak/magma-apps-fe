@@ -196,7 +196,7 @@ export function BroadcastHistoryView() {
             Riwayat &amp; Status Pengiriman Broadcast
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Log audit setiap batch SMS simulasi dan uji gateway httpSMS. Pengiriman ulang hanya diizinkan untuk penerima berstatus gagal definitif setelah konfirmasi operator.
+            Log audit setiap batch SMS dan status gateway httpSMS. Pengiriman ulang hanya diizinkan untuk penerima berstatus gagal definitif setelah konfirmasi operator.
           </p>
         </div>
 

@@ -1,3 +1,9 @@
+import type {
+  CheckedMapLocation,
+  MagmaEarthquakeItem,
+  MagmaVolcanoItem,
+} from "./magma";
+
 export type SafetyStatus = "sos" | "unconfirmed" | "safe";
 
 export type LocationFreshness = "current" | "stale" | "unavailable";
@@ -21,7 +27,7 @@ export interface OperatorSession {
   agencyLabel: string;
   role: OperatorRole;
   allowedKabupatenIds: string[];
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface KecamatanOption {
@@ -63,7 +69,7 @@ export interface FamilyMemberRecord {
   geoRisk: GeoRiskStatus;
   exposedHazardTitle: string | null;
   location: MemberLocation;
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface FamilyCircleRecord {
@@ -75,7 +81,7 @@ export interface FamilyCircleRecord {
   hasOutOfScopeMembers: boolean;
   outOfScopeCount: number;
   lastUpdatedAt: string;
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface MagmaHazardRecord {
@@ -90,7 +96,7 @@ export interface MagmaHazardRecord {
   summary: string;
   sourceLabel: string;
   updatedAt: string;
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface RegionFilterState {
@@ -136,7 +142,7 @@ export interface PoskoRecord {
   verificationStatus: PoskoVerificationStatus;
   sourceLabel: string;
   updatedAt: string;
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface BroadcastRecipientOutcome {
@@ -203,3 +209,74 @@ export interface AiBroadcastTemplateResult {
 }
 
 export type DemoFaultMode = "normal" | "loading" | "error" | "empty" | "magma_down";
+
+export type WmsLayerLoadState = "idle" | "loading" | "ready" | "unavailable";
+
+export type VsiWmsWorkspace = "pmbgi" | "stakeholder_pvmbg";
+
+export interface VsiWmsLayerSpec {
+  id: string;
+  workspace: VsiWmsWorkspace;
+  layerName: string;
+  qualifiedName: `${VsiWmsWorkspace}:${string}`;
+  label: string;
+  hazardCategory: MagmaHazardType;
+  defaultEnabled: boolean;
+  attribution: string;
+}
+
+export interface MemberHazardDistance {
+  memberId: string;
+  userId: string;
+  displayName: string;
+  safetyStatus: SafetyStatus;
+  freshness: LocationFreshness;
+  isSimulatedGps: boolean;
+  isSimulatedHazard: boolean;
+  hasCoordinates: boolean;
+  targetHazardId: string | null;
+  targetHazardTitle: string | null;
+  targetHazardUpdatedAt: string | null;
+  distanceToTargetKm: number | null;
+  withinRecommendedRadius: boolean | null;
+  nearestHazardId: string | null;
+  nearestHazardTitle: string | null;
+  distanceToNearestKm: number | null;
+  distanceToSelectionCenterKm: number | null;
+}
+
+export interface HazardMapCanvasProps {
+  members: FamilyMemberRecord[];
+  hazards: MagmaHazardRecord[];
+  filter: RegionFilterState;
+  magmaUnavailable: boolean;
+  showHazardLayer: boolean;
+  showMemberLayer: boolean;
+  enabledWmsLayers: string[];
+  selectedMemberId: string | null;
+  selectedHazardId: string | null;
+  distanceLine?: {
+    fromLat: number;
+    fromLng: number;
+    toLat: number;
+    toLng: number;
+    label: string;
+  } | null;
+  heightClassName?: string;
+  compact?: boolean;
+  fullBleed?: boolean;
+  volcanoes?: MagmaVolcanoItem[];
+  earthquakes?: MagmaEarthquakeItem[];
+  selectedVolcanoCode?: string | null;
+  selectedEarthquakeId?: string | null;
+  checkedLocation?: CheckedMapLocation | null;
+  wmsStatuses?: Record<string, WmsLayerLoadState>;
+  wmsRetryTokens?: Record<string, number>;
+  onWmsStatusChange?: (layerId: string, state: WmsLayerLoadState) => void;
+  onBasemapError?: (hasError: boolean) => void;
+  onSelectMember: (memberId: string) => void;
+  onSelectHazard: (hazardId: string) => void;
+  onSelectVolcano?: (code: string) => void;
+  onSelectEarthquake?: (earthquakeId: string) => void;
+  onMapClick?: (lat: number, lng: number) => void;
+}

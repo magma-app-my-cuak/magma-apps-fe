@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { ErrorPanel, LoadingPanel } from "@/components/ui/StateViews";
+import { useMemo, useState } from "react";
 import {
   analyzeBroadcastTargets,
   applyAiTemplateToDraft,
   applyManualTemplateToDraft,
   buildAiScopePayload,
   computeSmsSegments,
+  createClientRequestId,
   evaluateClientTemplateReadiness,
   type EditorDraftState,
 } from "@/features/broadcast/broadcastEditorUtils";
@@ -19,7 +19,6 @@ import {
   BroadcastConfirmModal,
   BroadcastTargetPreviewSection,
 } from "@/features/broadcast/components/BroadcastConfirmModal";
-import { LiveSmokeTestPanel } from "@/features/broadcast/components/LiveSmokeTestPanel";
 import {
   analyzeEvacuation,
   generateTemplate,
@@ -28,7 +27,7 @@ import {
   type AiAnalyzeKnowledgeSummary,
 } from "@/features/broadcast/services/broadcastAiService";
 import { useConsole } from "@/features/console/ConsoleContext";
-import { BROADCAST_TEMPLATES } from "@/lib/data/simulationDataset";
+import { OPERATIONAL_BROADCAST_TEMPLATES } from "@/lib/data/operatorDataset";
 import type {
   AiBroadcastTemplateResult,
   AiEvacuationAnalysisResult,
@@ -42,29 +41,44 @@ export function BroadcastView() {
     uniqueFilteredMembers,
     filter,
     activeRegionLabel,
-    faultMode,
-    resetRegionFilter,
     broadcastBatches,
     addBroadcastBatch,
     updateBroadcastBatch,
   } = useConsole();
 
   const [includeStaleGps, setIncludeStaleGps] = useState(false);
-  const [simulateGatewayOffline, setSimulateGatewayOffline] = useState(false);
   const [draft, setDraft] = useState<EditorDraftState>(() => ({
     category: "hazard_info",
-    internalTitle: BROADCAST_TEMPLATES.hazard_info.defaultTitle,
-    messageBody: BROADCAST_TEMPLATES.hazard_info.body,
+    internalTitle: OPERATIONAL_BROADCAST_TEMPLATES.hazard_info.defaultTitle,
+    messageBody: OPERATIONAL_BROADCAST_TEMPLATES.hazard_info.body,
     isAiDraft: false,
     aiDraftConfirmed: false,
   }));
 
-  const scopeFingerprint = `${activeRegionLabel}|${filter.useRadiusFilter}|${filter.radiusKm}|${includeStaleGps}|${faultMode}`;
-  const aiScopeKey = `${filter.kabupatenId}|${filter.kecamatanId}|${filter.useRadiusFilter}|${filter.radiusKm}|${faultMode}`;
+  const targetAnalysis = useMemo(
+    () => analyzeBroadcastTargets(uniqueFilteredMembers, includeStaleGps),
+    [uniqueFilteredMembers, includeStaleGps]
+  );
+
+  const sortedTargetUserIds = useMemo(
+    () =>
+      targetAnalysis.validUniqueTargets
+        .map((member) => member.userId)
+        .sort()
+        .join(","),
+    [targetAnalysis.validUniqueTargets]
+  );
+
+  const scopeFingerprint = `${activeRegionLabel}|${filter.useRadiusFilter}|${filter.radiusKm}|${filter.radiusCenterLat}|${filter.radiusCenterLng}|${includeStaleGps}|${sortedTargetUserIds}`;
+  const aiScopeKey = `${filter.kabupatenId}|${filter.kecamatanId}|${filter.useRadiusFilter}|${filter.radiusKm}|${filter.radiusCenterLat}|${filter.radiusCenterLng}`;
   const [confirmedFingerprint, setConfirmedFingerprint] = useState(scopeFingerprint);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pendingRequest, setPendingRequest] = useState<{
+    key: string;
+    id: string;
+  } | null>(null);
   const [latestBatchId, setLatestBatchId] = useState<string | null>(
     broadcastBatches[0]?.id ?? null
   );
@@ -86,30 +100,16 @@ export function BroadcastView() {
     error: string | null;
   } | null>(null);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setReviewModalOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  const targetAnalysis = useMemo(
-    () => analyzeBroadcastTargets(uniqueFilteredMembers, includeStaleGps),
-    [uniqueFilteredMembers, includeStaleGps]
-  );
-
   const templateReadiness = useMemo(
     () =>
       evaluateClientTemplateReadiness({
         category: draft.category,
-        faultMode,
         uniqueUsersInScope: uniqueFilteredMembers.length,
         allowedKabupatenIds: operator.allowedKabupatenIds,
         kabupatenId: filter.kabupatenId,
         kecamatanId: filter.kecamatanId,
       }),
-    [draft.category, faultMode, uniqueFilteredMembers.length, operator.allowedKabupatenIds, filter.kabupatenId, filter.kecamatanId]
+    [draft.category, uniqueFilteredMembers.length, operator.allowedKabupatenIds, filter.kabupatenId, filter.kecamatanId]
   );
 
   const latestBatch = useMemo(
@@ -117,28 +117,15 @@ export function BroadcastView() {
     [broadcastBatches, latestBatchId]
   );
 
-  const latestSmokeTestBatch = useMemo(
-    () => broadcastBatches.find((b) => b.gatewayMode === "httpsms_live") ?? null,
-    [broadcastBatches]
-  );
-
-  if (faultMode === "loading") {
-    return <LoadingPanel label="Menghitung preview target SMS berdasarkan GPS terakhir..." />;
-  }
-
-  if (faultMode === "error") {
-    return (
-      <ErrorPanel
-        title="Gagal memuat preview target broadcast"
-        message="Layanan penentuan target tidak tersedia pada skenario uji error."
-        onRetry={resetRegionFilter}
-      />
-    );
-  }
-
   const previewExpired = confirmedFingerprint !== scopeFingerprint;
   const trimmedMessage = draft.messageBody.trim();
   const segments = computeSmsSegments(trimmedMessage);
+  const effectiveRegionLabel = filter.useRadiusFilter
+    ? `${activeRegionLabel} (Radius ${filter.radiusKm} km)`
+    : activeRegionLabel;
+  const requestDedupeKey = `${scopeFingerprint}|${draft.category}|${draft.internalTitle.trim()}|${trimmedMessage}`;
+  const activeRequestId =
+    pendingRequest?.key === requestDedupeKey ? pendingRequest.id : null;
   const canOpenReview =
     !previewExpired &&
     targetAnalysis.validUniqueTargets.length > 0 &&
@@ -168,7 +155,7 @@ export function BroadcastView() {
       prev?.scopeKey === aiScopeKey ? { ...prev, error: null } : null
     );
     try {
-      const response = await analyzeEvacuation(buildAiScopePayload(filter, faultMode));
+      const response = await analyzeEvacuation(buildAiScopePayload(filter));
       setAnalysisUi({
         scopeKey: aiScopeKey,
         result: response.analysis,
@@ -196,7 +183,7 @@ export function BroadcastView() {
 
     try {
       const { template } = await generateTemplate({
-        ...buildAiScopePayload(filter, faultMode),
+        ...buildAiScopePayload(filter),
         category: draft.category,
       });
       setLastAiTemplate(template);
@@ -220,7 +207,7 @@ export function BroadcastView() {
   function handleSwitchManualTemplate(category: BroadcastCategory) {
     setTemplateFeedback(null);
     setLastAiTemplate(null);
-    setDraft(applyManualTemplateToDraft(category));
+    setDraft(applyManualTemplateToDraft(category, OPERATIONAL_BROADCAST_TEMPLATES));
   }
 
   function handleSelectCategory(category: BroadcastCategory) {
@@ -232,6 +219,11 @@ export function BroadcastView() {
     if (submitting || previewExpired) return;
     if (draft.isAiDraft && !draft.aiDraftConfirmed) return;
 
+    const requestId = activeRequestId ?? createClientRequestId("cuak-bcast");
+    if (!activeRequestId) {
+      setPendingRequest({ key: requestDedupeKey, id: requestId });
+    }
+
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -239,19 +231,18 @@ export function BroadcastView() {
         internalTitle: draft.internalTitle.trim(),
         category: draft.category,
         messageBody: trimmedMessage,
-        regionLabel: filter.useRadiusFilter
-          ? `${activeRegionLabel} (Radius ${filter.radiusKm} km)`
-          : activeRegionLabel,
+        regionLabel: effectiveRegionLabel,
         recipientIds: targetAnalysis.validUniqueTargets.map((m) => m.userId),
         includeStaleGps,
-        simulateGatewayOffline,
         isAiDraft: draft.isAiDraft,
         aiDraftConfirmed: draft.isAiDraft ? draft.aiDraftConfirmed : undefined,
+        clientRequestId: requestId,
       });
       upsertBatchInContext(batch);
+      setPendingRequest(null);
       setReviewModalOpen(false);
     } catch (error: unknown) {
-      const normalized = toBroadcastServiceError(error, "Gagal mengirim batch simulasi SMS.");
+      const normalized = toBroadcastServiceError(error, "Gagal mengirim batch SMS.");
       setSubmitError(normalized.message);
     } finally {
       setSubmitting(false);
@@ -325,7 +316,6 @@ export function BroadcastView() {
           lastTemplate={lastAiTemplate}
           serverMissingFields={scopedFeedback?.missingFields ?? null}
           templateError={scopedFeedback?.error ?? null}
-          simulateGatewayOffline={simulateGatewayOffline}
           trimmedLength={trimmedMessage.length}
           segments={segments}
           submitError={submitError}
@@ -339,9 +329,14 @@ export function BroadcastView() {
           onChangeBody={(value) =>
             setDraft((prev) => ({ ...prev, messageBody: value, aiDraftConfirmed: false }))
           }
-          onToggleOffline={setSimulateGatewayOffline}
           onOpenReview={() => {
             setSubmitError(null);
+            if (!activeRequestId) {
+              setPendingRequest({
+                key: requestDedupeKey,
+                id: createClientRequestId("cuak-bcast"),
+              });
+            }
             setReviewModalOpen(true);
           }}
         />
@@ -349,15 +344,9 @@ export function BroadcastView() {
 
       {latestBatch ? <LatestBatchSummaryCard batch={latestBatch} /> : null}
 
-      <LiveSmokeTestPanel
-        activeRegionLabel={activeRegionLabel}
-        smokeTestBatch={latestSmokeTestBatch}
-        onBatchSynced={upsertBatchInContext}
-      />
-
       <BroadcastConfirmModal
         open={reviewModalOpen}
-        activeRegionLabel={activeRegionLabel}
+        activeRegionLabel={effectiveRegionLabel}
         targetCount={targetAnalysis.validUniqueTargets.length}
         segments={segments}
         messageBody={draft.messageBody}
@@ -368,7 +357,9 @@ export function BroadcastView() {
         onChangeAiDraftConfirmed={(checked) =>
           setDraft((prev) => ({ ...prev, aiDraftConfirmed: checked }))
         }
-        onClose={() => setReviewModalOpen(false)}
+        onClose={() => {
+          if (!submitting) setReviewModalOpen(false);
+        }}
         onConfirmSend={handleConfirmSend}
       />
     </div>

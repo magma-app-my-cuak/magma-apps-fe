@@ -12,7 +12,7 @@ import {
 } from "@/lib/api/external/httpsms";
 import { assertSameOrigin, OriginGuardError } from "@/lib/auth/originGuard";
 import { getOperatorSession } from "@/lib/auth/session";
-import { SIMULATED_MEMBERS } from "@/lib/data/simulationDataset";
+import { OPERATIONAL_MEMBERS } from "@/lib/data/operatorDataset";
 import {
   broadcastPayloadSchema, broadcastResendSchema, type BroadcastPayloadInput,
 } from "@/lib/validation/schemas";
@@ -115,20 +115,31 @@ function resolveLiveTargetPhone(recipient: BroadcastRecipientOutcome): string {
     : recipient.maskedPhone;
 }
 
+function findIdempotentBatchResponse(
+  clientRequestId: string | undefined,
+  session: OperatorSession,
+  forbiddenMessage: string
+): NextResponse | null {
+  if (!clientRequestId) return null;
+  const existing = getBroadcastBatchByClientRequestId(clientRequestId);
+  if (!existing) return null;
+  if (!isBatchAccessible(existing, session)) {
+    return errorJson(403, forbiddenMessage);
+  }
+  return okJson({ batch: existing }, 200);
+}
+
 async function handleSmokeTestBroadcast(
   input: BroadcastPayloadInput,
   session: OperatorSession,
   deps?: BroadcastRouteDeps
 ): Promise<NextResponse> {
-  if (input.clientRequestId) {
-    const existing = getBroadcastBatchByClientRequestId(input.clientRequestId);
-    if (existing) {
-      if (!isBatchAccessible(existing, session)) {
-        return errorJson(403, "Batch uji terbatas berada di luar cakupan izin operator.");
-      }
-      return okJson({ batch: existing }, 200);
-    }
-  }
+  const existingResponse = findIdempotentBatchResponse(
+    input.clientRequestId,
+    session,
+    "Batch uji terbatas berada di luar cakupan izin operator."
+  );
+  if (existingResponse) return existingResponse;
 
   try {
     assertLiveRecipientAllowed(input.smokeTestPhone?.trim() ?? "");
@@ -179,17 +190,24 @@ async function handleSmokeTestBroadcast(
 }
 
 function simOutcome(index: number, offline?: boolean): { state: SmsDeliveryState; reason: string } {
-  if (offline) return { state: "failed", reason: "Gateway HP pengirim offline pada mode uji (simulasi)." };
-  if (index === 0) return { state: "delivered", reason: "Laporan terima tersedia dari gateway simulasi." };
-  if (index % 3 === 2) return { state: "failed", reason: "Kegagalan pengiriman simulasi pada operator seluler tujuan." };
+  if (offline) return { state: "failed", reason: "Gateway HP pengirim sedang offline." };
+  if (index === 0) return { state: "delivered", reason: "Laporan terima tersedia dari gateway lokal." };
+  if (index % 3 === 2) return { state: "failed", reason: "Kegagalan pengiriman pada operator seluler tujuan." };
   if (index % 2 === 1) return { state: "sent", reason: "Dikirim dari perangkat httpSMS, menunggu bukti tiba." };
-  return { state: "accepted", reason: "Diterima antrean gateway simulasi httpSMS (bukan bukti tiba)." };
+  return { state: "accepted", reason: "Diterima antrean gateway httpSMS (bukan bukti tiba)." };
 }
 
 function handleSimulatedBroadcast(input: BroadcastPayloadInput, session: OperatorSession): NextResponse {
+  const existingResponse = findIdempotentBatchResponse(
+    input.clientRequestId,
+    session,
+    "Batch broadcast berada di luar cakupan izin operator."
+  );
+  if (existingResponse) return existingResponse;
+
   const uniqueIds = Array.from(new Set(input.recipientIds));
   const eligibleMembers = uniqueIds
-    .map((id) => SIMULATED_MEMBERS.find((m) => m.userId === id))
+    .map((id) => OPERATIONAL_MEMBERS.find((m) => m.userId === id))
     .filter((m): m is NonNullable<typeof m> => Boolean(m))
     .filter((m) => {
       if (!m.location.kabupatenId || !session.allowedKabupatenIds.includes(m.location.kabupatenId)) return false;
@@ -205,10 +223,6 @@ function handleSimulatedBroadcast(input: BroadcastPayloadInput, session: Operato
   });
   if (finalTargets.length === 0) return errorJson(400, "Tidak ada penerima valid dalam cakupan izin saat ini.");
 
-  const safeBody = input.messageBody.startsWith("[SIMULASI CUAK]")
-    ? input.messageBody
-    : `[SIMULASI CUAK] ${input.messageBody}`;
-
   const recipients: BroadcastRecipientOutcome[] = finalTargets.map((member, index) => ({
     recipientId: member.userId,
     displayName: member.displayName,
@@ -221,13 +235,13 @@ function handleSimulatedBroadcast(input: BroadcastPayloadInput, session: Operato
     id: buildBatchId("BATCH-SIM"), createdAt: new Date().toISOString(),
     operatorName: session.name, regionLabel: input.regionLabel,
     internalTitle: input.internalTitle, category: input.category,
-    messageBody: safeBody, targetCount: recipients.length,
+    messageBody: input.messageBody.trim(), targetCount: recipients.length,
     summary: computeSummary(recipients), recipients,
     gatewayMode: input.simulateGatewayOffline ? "offline_mock" : "simulation", isSimulated: true,
     allowedKabupatenIds: [...session.allowedKabupatenIds], operatorId: session.id,
     isAiDraft: input.isAiDraft, aiDraftConfirmed: input.aiDraftConfirmed,
   };
-  return okJson({ batch: saveBroadcastBatch(batch) }, 201);
+  return okJson({ batch: saveBroadcastBatch(batch, input.clientRequestId) }, 201);
 }
 
 export async function handleGetBroadcast(deps?: BroadcastRouteDeps): Promise<NextResponse> {
@@ -350,7 +364,7 @@ export async function handlePostBroadcastResend(
       updatedRecipients.push({
         ...recipient,
         state: "sent",
-        reason: "Dikirim ulang (simulasi) setelah persetujuan operator.",
+        reason: "Dikirim ulang setelah persetujuan operator.",
         statusCheckedAt: new Date().toISOString(),
       });
       continue;

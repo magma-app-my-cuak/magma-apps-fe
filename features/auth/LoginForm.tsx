@@ -5,40 +5,36 @@ import { useState, type FormEvent } from "react";
 import { ShieldCheckIcon, SosBeaconIcon } from "@/components/ui/Icons";
 import { apiClient } from "@/lib/api/client";
 import { normalizeApiError } from "@/lib/api/errors";
+import type { OperatorProfileKey } from "@/lib/auth/constants";
 import { isLocalhostHostname } from "@/lib/auth/localhostGuard";
 
-type ScenarioProfile =
-  | "operator_lumajang"
-  | "operator_sleman"
-  | "mobile_denied";
-
-interface ScenarioOption {
-  profile: ScenarioProfile;
+interface LocalhostRoleOption {
+  profile: OperatorProfileKey;
   email: string;
   label: string;
   shortLabel: string;
   isDeniedTest: boolean;
 }
 
-const SCENARIO_OPTIONS: readonly ScenarioOption[] = [
+const LOCALHOST_ROLE_OPTIONS: readonly LocalhostRoleOption[] = [
   {
     profile: "operator_lumajang",
-    email: "operator.lumajang@simulasi.cuak",
-    label: "Operator Simulasi Jawa Timur (Kab. Lumajang & Malang)",
+    email: "operator.lumajang@cuak.id",
+    label: "Operator Jawa Timur (Kab. Lumajang & Malang)",
     shortLabel: "Operator Lumajang & Malang",
     isDeniedTest: false,
   },
   {
     profile: "operator_sleman",
-    email: "operator.sleman@simulasi.cuak",
-    label: "Operator Simulasi DIY (Khusus Kab. Sleman)",
+    email: "operator.sleman@cuak.id",
+    label: "Operator DIY (Khusus Kab. Sleman)",
     shortLabel: "Operator Sleman",
     isDeniedTest: false,
   },
   {
     profile: "mobile_denied",
-    email: "warga.mobile@simulasi.cuak",
-    label: "Uji Akun Mobile Biasa (Harus Ditolak 403)",
+    email: "warga.mobile@cuak.id",
+    label: "Akun Mobile Biasa (Harus Ditolak 403)",
     shortLabel: "Akun Mobile Biasa",
     isDeniedTest: true,
   },
@@ -52,24 +48,16 @@ export function LoginForm({
   allowLocalhostAutoLogin: boolean;
 }) {
   const router = useRouter();
-  const [identifier, setIdentifier] = useState("operator.lumajang@simulasi.cuak");
+  const [identifier, setIdentifier] = useState("");
   const [passcode, setPasscode] = useState("");
-  const [scenarioProfile, setScenarioProfile] =
-    useState<ScenarioProfile>("operator_lumajang");
   const [submitting, setSubmitting] = useState(false);
   const [activeAutoLogin, setActiveAutoLogin] =
-    useState<ScenarioProfile | null>(null);
+    useState<OperatorProfileKey | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(
     sessionExpired ? "Sesi operator berakhir. Silakan masuk kembali." : null
   );
 
-  function selectScenario(profile: ScenarioProfile, email: string) {
-    setScenarioProfile(profile);
-    setIdentifier(email);
-    setErrorMessage(null);
-  }
-
-  async function handleLocalhostAutoLogin(option: ScenarioOption) {
+  async function handleLocalhostAutoLogin(option: LocalhostRoleOption) {
     if (!allowLocalhostAutoLogin || submitting) return;
     if (
       typeof window !== "undefined" &&
@@ -78,7 +66,6 @@ export function LoginForm({
       return;
     }
 
-    setScenarioProfile(option.profile);
     setIdentifier(option.email);
     setErrorMessage(null);
     setSubmitting(true);
@@ -119,9 +106,8 @@ export function LoginForm({
     setSubmitting(true);
     try {
       await apiClient.post("/auth/login", {
-        identifier,
+        identifier: identifier.trim(),
         passcode,
-        scenarioProfile,
       });
       router.push("/dashboard");
       router.refresh();
@@ -137,10 +123,10 @@ export function LoginForm({
 
   return (
     <div className="rounded-lg border border-border bg-surface p-6 shadow-xs sm:p-8">
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-3">
         <span
           aria-hidden="true"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-obsidian"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-obsidian"
         >
           CK
         </span>
@@ -155,7 +141,7 @@ export function LoginForm({
       {errorMessage ? (
         <div
           role="alert"
-          className="mt-4 flex items-start gap-2.5 rounded-lg border border-status-sos/30 bg-status-sos-soft p-3 text-sm text-status-sos"
+          className="mt-5 flex items-start gap-2.5 rounded-lg border border-status-sos/30 bg-status-sos-soft p-3 text-sm font-medium text-status-sos"
         >
           <SosBeaconIcon className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{errorMessage}</span>
@@ -178,8 +164,8 @@ export function LoginForm({
             required
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
-            placeholder="operator.wilayah@simulasi.cuak"
-            className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-muted"
+            placeholder="operator.wilayah@cuak.id"
+            className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-muted focus:border-navy"
           />
         </div>
 
@@ -200,82 +186,72 @@ export function LoginForm({
             value={passcode}
             onChange={(e) => setPasscode(e.target.value)}
             placeholder="Minimal 6 karakter"
-            className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-muted"
+            className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy placeholder:text-muted focus:border-navy"
           />
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="block text-sm font-semibold text-navy">
-              Skenario Akses Simulasi
-            </span>
-            {allowLocalhostAutoLogin ? (
-              <span className="rounded-md border border-status-warn/30 bg-status-warn-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-status-warn">
-                Localhost
-              </span>
-            ) : null}
-          </div>
-          <div className="mt-2 grid gap-2">
-            {SCENARIO_OPTIONS.map((option) => {
-              const isSelected = scenarioProfile === option.profile;
-              const isAutoLoggingThis = activeAutoLogin === option.profile;
-
-              const selectorStyle = option.isDeniedTest
-                ? isSelected
-                  ? "border-status-sos bg-status-sos-soft text-status-sos"
-                  : "border-border bg-surface text-ink hover:bg-canvas"
-                : isSelected
-                  ? "border-primary-strong bg-primary-soft text-primary-strong"
-                  : "border-border bg-surface text-ink hover:bg-canvas";
-
-              const autoLoginStyle = option.isDeniedTest
-                ? "border-status-sos/40 bg-surface text-status-sos hover:border-status-sos hover:bg-status-sos-soft"
-                : "border-navy/25 bg-surface text-navy hover:border-navy hover:bg-canvas";
-
-              return (
-                <div
-                  key={option.profile}
-                  className="flex flex-col gap-1.5 sm:flex-row sm:items-stretch sm:gap-2"
-                >
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => selectScenario(option.profile, option.email)}
-                    className={`flex min-h-11 flex-1 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition disabled:opacity-60 ${selectorStyle}`}
-                  >
-                    <span>{option.label}</span>
-                    {option.isDeniedTest ? (
-                      <SosBeaconIcon className="h-4 w-4 shrink-0" />
-                    ) : (
-                      <ShieldCheckIcon className="h-4 w-4 shrink-0" />
-                    )}
-                  </button>
-
-                  {allowLocalhostAutoLogin ? (
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleLocalhostAutoLogin(option)}
-                      aria-label={`Auto login sebagai ${option.shortLabel}`}
-                      className={`inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:opacity-60 ${autoLoginStyle}`}
-                    >
-                      {isAutoLoggingThis ? "Masuk..." : "Auto Login"}
-                    </button>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary-strong px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-navy disabled:opacity-60"
+          className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary-strong px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-navy disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? "Memverifikasi Sesi..." : "Masuk ke Command Center"}
         </button>
       </form>
+
+      {allowLocalhostAutoLogin ? (
+        <div className="mt-5 rounded-lg border border-border bg-canvas p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-navy">
+              Akses Cepat Localhost
+            </span>
+            <span className="rounded-md border border-status-warn/30 bg-status-warn-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-status-warn">
+              Localhost
+            </span>
+          </div>
+          <div className="mt-2.5 grid gap-2">
+            {LOCALHOST_ROLE_OPTIONS.map((option) => {
+              const isAutoLoggingThis = activeAutoLogin === option.profile;
+              const buttonStyle = option.isDeniedTest
+                ? "border-status-sos/40 bg-surface text-status-sos hover:border-status-sos hover:bg-status-sos-soft"
+                : "border-navy/25 bg-surface text-navy hover:border-navy hover:bg-primary-soft";
+
+              return (
+                <button
+                  key={option.profile}
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleLocalhostAutoLogin(option)}
+                  aria-label={`Auto login sebagai ${option.shortLabel}`}
+                  className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition disabled:opacity-60 ${buttonStyle}`}
+                >
+                  <span className="flex items-center gap-2">
+                    {option.isDeniedTest ? (
+                      <SosBeaconIcon className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <ShieldCheckIcon className="h-4 w-4 shrink-0" />
+                    )}
+                    <span>{option.label}</span>
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] font-bold">
+                    {isAutoLoggingThis ? "Masuk..." : "Auto Login"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      <div className="mt-5 rounded-lg border border-border bg-canvas px-3.5 py-3 text-xs text-ink">
+        <p className="font-semibold text-navy">Akun Operator Prototipe</p>
+        <p className="mt-1 font-mono text-muted">
+          operator.lumajang@cuak.id / operator.sleman@cuak.id
+        </p>
+        <p className="mt-1 text-muted">
+          Gunakan kata sandi minimal 6 karakter sesuai akun yang terdaftar.
+        </p>
+      </div>
     </div>
   );
 }

@@ -140,7 +140,7 @@ describe("POST /api/auth/login localhost auto-login", () => {
     };
     assert.equal(body.operator.id, "op-sim-lmj-01");
     assert.equal(body.operator.role, "operator");
-    assert.equal(body.operator.email, "operator.lumajang@simulasi.cuak");
+    assert.equal(body.operator.email, "operator.lumajang@cuak.id");
 
     const setCookie = res.headers.get("set-cookie") ?? "";
     assert.match(setCookie, new RegExp(`${SESSION_COOKIE_NAME}=operator_lumajang`));
@@ -163,7 +163,7 @@ describe("POST /api/auth/login localhost auto-login", () => {
     };
     assert.equal(body.operator.id, "op-sim-slm-01");
     assert.equal(body.operator.role, "operator");
-    assert.equal(body.operator.email, "operator.sleman@simulasi.cuak");
+    assert.equal(body.operator.email, "operator.sleman@cuak.id");
 
     const setCookie = res.headers.get("set-cookie") ?? "";
     assert.match(setCookie, new RegExp(`${SESSION_COOKIE_NAME}=operator_sleman`));

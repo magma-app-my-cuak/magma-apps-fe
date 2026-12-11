@@ -1,8 +1,8 @@
-import { SIMULATED_POSKO } from "@/lib/data/poskoDataset";
 import {
-  BROADCAST_TEMPLATES,
-  SIMULATED_MAGMA_HAZARDS,
-} from "@/lib/data/simulationDataset";
+  OPERATIONAL_BROADCAST_TEMPLATES,
+  OPERATIONAL_MAGMA_HAZARDS,
+} from "@/lib/data/operatorDataset";
+import { SIMULATED_POSKO } from "@/lib/data/poskoDataset";
 import { computeSmsSegments } from "@/lib/geo/hazardMath";
 import type {
   AiBroadcastTemplateResult,
@@ -42,7 +42,7 @@ export const GATEWAY_MODE_META: Record<
   { label: string; badgeClass: string }
 > = {
   simulation: {
-    label: "Simulasi",
+    label: "Mode Lokal",
     badgeClass: "border-primary-strong/25 bg-primary-soft text-primary-strong",
   },
   offline_mock: {
@@ -82,12 +82,16 @@ export function applyAiTemplateToDraft(
 }
 
 export function applyManualTemplateToDraft(
-  category: BroadcastCategory
+  category: BroadcastCategory,
+  templates: Record<
+    BroadcastCategory,
+    { label: string; defaultTitle: string; body: string }
+  > = OPERATIONAL_BROADCAST_TEMPLATES
 ): EditorDraftState {
   return {
     category,
-    internalTitle: BROADCAST_TEMPLATES[category].defaultTitle,
-    messageBody: BROADCAST_TEMPLATES[category].body,
+    internalTitle: templates[category].defaultTitle,
+    messageBody: templates[category].body,
     isAiDraft: false,
     aiDraftConfirmed: false,
   };
@@ -107,7 +111,7 @@ export function invalidateAiConfirmation(
 
 export function evaluateClientTemplateReadiness(params: {
   category: BroadcastCategory;
-  faultMode: DemoFaultMode;
+  faultMode?: DemoFaultMode;
   uniqueUsersInScope: number;
   allowedKabupatenIds: string[];
   kabupatenId: string;
@@ -116,11 +120,12 @@ export function evaluateClientTemplateReadiness(params: {
 }): ClientTemplateReadiness {
   const missingFields: string[] = [];
   const poskoSource = params.poskoList ?? SIMULATED_POSKO;
+  const faultMode = params.faultMode ?? "normal";
 
   const isTelemetryFault =
-    params.faultMode === "error" ||
-    params.faultMode === "loading" ||
-    params.faultMode === "empty";
+    faultMode === "error" ||
+    faultMode === "loading" ||
+    faultMode === "empty";
 
   if (isTelemetryFault || params.uniqueUsersInScope === 0) {
     missingFields.push(
@@ -129,13 +134,13 @@ export function evaluateClientTemplateReadiness(params: {
   }
 
   const magmaAvailable =
-    params.faultMode !== "magma_down" &&
-    params.faultMode !== "error" &&
-    params.faultMode !== "loading";
+    faultMode !== "magma_down" &&
+    faultMode !== "error" &&
+    faultMode !== "loading";
 
   const scopedHazards = !magmaAvailable
     ? []
-    : SIMULATED_MAGMA_HAZARDS.filter(
+    : OPERATIONAL_MAGMA_HAZARDS.filter(
         (hazard) =>
           params.allowedKabupatenIds.includes(hazard.kabupatenId) &&
           (params.kabupatenId === "all" ||
@@ -313,7 +318,7 @@ export function validateSmokeTestInput(
   return { valid: true };
 }
 
-export function createClientRequestId(prefix = "cuak-smoke"): string {
+export function createClientRequestId(prefix = "cuak-req"): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}-${crypto.randomUUID().slice(0, 18)}`;
   }
@@ -322,11 +327,7 @@ export function createClientRequestId(prefix = "cuak-smoke"): string {
 }
 
 export function buildBroadcastPreviewMessage(messageBody: string): string {
-  const trimmed = messageBody.trim();
-  if (!trimmed) return "";
-  return trimmed.startsWith("[SIMULASI CUAK]")
-    ? trimmed
-    : `[SIMULASI CUAK] ${trimmed}`;
+  return messageBody.trim();
 }
 
 export function buildAiScopePayload(
@@ -338,7 +339,7 @@ export function buildAiScopePayload(
     radiusCenterLat: number;
     radiusCenterLng: number;
   },
-  faultMode: DemoFaultMode
+  faultMode: DemoFaultMode = "normal"
 ) {
   return {
     kabupatenId: filter.kabupatenId,
