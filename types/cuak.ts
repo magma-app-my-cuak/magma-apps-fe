@@ -1,0 +1,142 @@
+export type SafetyStatus = "sos" | "unconfirmed" | "safe";
+
+export type LocationFreshness = "current" | "stale" | "unavailable";
+
+export type GeoRiskStatus = "exposed" | "outside_mapped_zone" | "unknown";
+
+export type MagmaHazardType =
+  | "volcano"
+  | "earthquake"
+  | "tsunami"
+  | "landslide";
+
+export type MagmaAlertLevel = "normal" | "waspada" | "siaga" | "awas";
+
+export type OperatorRole = "operator" | "mobile_user";
+
+export interface OperatorSession {
+  id: string;
+  name: string;
+  email: string;
+  agencyLabel: string;
+  role: OperatorRole;
+  allowedKabupatenIds: string[];
+  isSimulated: true;
+}
+
+export interface KecamatanOption {
+  id: string;
+  name: string;
+  centerLat: number;
+  centerLng: number;
+}
+
+export interface KabupatenOption {
+  id: string;
+  name: string;
+  province: string;
+  centerLat: number;
+  centerLng: number;
+  kecamatan: KecamatanOption[];
+}
+
+export interface MemberLocation {
+  latitude: number | null;
+  longitude: number | null;
+  accuracyMeters: number | null;
+  recordedAt: string | null;
+  freshness: LocationFreshness;
+  kabupatenId: string | null;
+  kecamatanId: string | null;
+  locationLabel: string;
+}
+
+export interface FamilyMemberRecord {
+  id: string;
+  userId: string;
+  displayName: string;
+  maskedPhone: string | null;
+  hasSmsConsent: boolean;
+  safetyStatus: SafetyStatus;
+  checkInNote: string | null;
+  checkInAt: string | null;
+  geoRisk: GeoRiskStatus;
+  exposedHazardTitle: string | null;
+  location: MemberLocation;
+  isSimulated: true;
+}
+
+export interface FamilyCircleRecord {
+  id: string;
+  code: string;
+  name: string;
+  homeKecamatanName: string;
+  memberIds: string[];
+  hasOutOfScopeMembers: boolean;
+  outOfScopeCount: number;
+  lastUpdatedAt: string;
+  isSimulated: true;
+}
+
+export interface MagmaHazardRecord {
+  id: string;
+  type: MagmaHazardType;
+  title: string;
+  alertLevel: MagmaAlertLevel;
+  kabupatenId: string;
+  latitude: number;
+  longitude: number;
+  recommendedRadiusKm: number | null;
+  summary: string;
+  sourceLabel: string;
+  updatedAt: string;
+  isSimulated: true;
+}
+
+export interface RegionFilterState {
+  kabupatenId: string;
+  kecamatanId: string;
+  useRadiusFilter: boolean;
+  radiusKm: number;
+  radiusCenterLat: number;
+  radiusCenterLng: number;
+}
+
+export type BroadcastCategory =
+  | "hazard_info"
+  | "checkin_request"
+  | "evacuation_instruction"
+  | "post_change";
+
+export type SmsDeliveryState =
+  | "accepted"
+  | "sent"
+  | "delivered"
+  | "failed"
+  | "unknown";
+
+export interface BroadcastRecipientOutcome {
+  recipientId: string;
+  displayName: string;
+  maskedPhone: string;
+  freshness: LocationFreshness;
+  state: SmsDeliveryState;
+  reason?: string;
+}
+
+export interface BroadcastBatchRecord {
+  id: string;
+  createdAt: string;
+  operatorName: string;
+  regionLabel: string;
+  internalTitle: string;
+  category: BroadcastCategory;
+  messageBody: string;
+  targetCount: number;
+  summary: Record<SmsDeliveryState, number>;
+  recipients: BroadcastRecipientOutcome[];
+  gatewayMode: "simulation" | "offline_mock";
+  isSimulated: true;
+}
+
+export type DemoFaultMode = "normal" | "loading" | "error" | "empty" | "magma_down";

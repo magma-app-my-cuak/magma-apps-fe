@@ -47,6 +47,7 @@ public/                       # Static assets served directly (map marker icons,
 ## Placement Rules
 - Keep `app/` routes thin: route files compose layouts, load server data, define metadata, and wire loading/error states. Place domain UI and logic inside `features/<domain>/`.
 - Co-locate feature-specific components, hooks, services, and types inside their feature folder (for example `features/map/components/HazardMap.tsx`, `features/family/services/familyService.ts`).
+- Keep each source file (`.ts`, `.tsx`, `.css`) at a maximum of 400 lines. When a file exceeds 400 lines, split it by responsibility inside `features/<domain>/` (sub-components, custom hooks, service functions, validation schemas, or types) or extract shared logic to `lib/` and `components/ui/`.
 - Only promote a component to `components/ui/`, a hook to `hooks/`, or a type to `types/` when it is reused across multiple features.
 - Keep all HTTP/Axios instances in `lib/api/`. Never import `axios` directly inside presentational components.
 - Keep geospatial calculations (coordinate bounds, Haversine distance, hazard zone proximity checks) as pure, testable functions in `lib/geo/`.
