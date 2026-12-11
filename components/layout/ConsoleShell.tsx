@@ -97,15 +97,15 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
         <div className="flex h-16 items-center gap-2.5 border-b border-border px-5">
           <span
             aria-hidden="true"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary font-mono text-xs font-bold text-obsidian"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary font-mono text-xs font-bold text-obsidian"
           >
             CK
           </span>
-          <div>
+          <div className="min-w-0">
             <p className="text-sm font-bold leading-tight text-navy">
               CUAK Command Center
             </p>
-            <p className="text-[11px] font-medium text-muted">
+            <p className="text-[11px] font-medium leading-tight text-muted">
               Find My CUAK (Operator)
             </p>
           </div>
@@ -158,15 +158,15 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             aria-label="Menu navigasi"
             className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-surface shadow-lg"
           >
-            <div className="flex h-16 items-center justify-between border-b border-border px-4">
-              <span className="text-sm font-bold text-navy">
+            <div className="flex h-16 items-center justify-between gap-2 border-b border-border px-4">
+              <span className="min-w-0 text-sm font-bold text-navy">
                 CUAK Command Center
               </span>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Tutup menu"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border text-ink hover:bg-canvas"
+                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-border text-ink hover:bg-canvas"
               >
                 <CloseXIcon />
               </button>
@@ -202,16 +202,16 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
 
       {/* Topbar & Main Content */}
       <div className="lg:pl-60">
-        <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur-xs">
-          <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between lg:px-6">
+        <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur-xs lg:h-16">
+          <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 md:flex-row md:flex-wrap md:items-center md:justify-between lg:h-full lg:flex-nowrap lg:px-6 lg:py-0">
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Buka menu navigasi"
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-navy hover:bg-canvas lg:hidden"
+                className="inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-navy hover:bg-canvas lg:hidden"
               >
-                <MenuBarsIcon className="h-4 w-4" />
+                <MenuBarsIcon className="h-4 w-4 shrink-0" />
                 <span>Menu</span>
               </button>
 
@@ -225,7 +225,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                   options={kabupatenOptions}
                   onChange={setKabupatenId}
                   ariaLabel="Filter Kabupaten atau Kota"
-                  className="w-full sm:w-52"
+                  className="w-full sm:w-48 lg:w-52"
                 />
 
                 <label htmlFor="global-kecamatan" className="sr-only">
@@ -238,7 +238,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                   disabled={!selectedKabupaten}
                   onChange={setKecamatanId}
                   ariaLabel="Filter Kecamatan"
-                  className="w-full sm:w-48"
+                  className="w-full sm:w-44 lg:w-48"
                 />
               </div>
             </div>
@@ -247,9 +247,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={refreshNow}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-navy transition hover:border-navy"
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-navy transition hover:border-navy"
               >
-                <RefreshSpinIcon className="h-4 w-4" />
+                <RefreshSpinIcon className="h-4 w-4 shrink-0" />
                 <span>Refresh</span>
               </button>
 
@@ -257,9 +257,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                 type="button"
                 disabled={loggingOut}
                 onClick={handleLogout}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-status-sos transition hover:bg-status-sos-soft disabled:opacity-60"
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-status-sos transition hover:bg-status-sos-soft disabled:opacity-60"
               >
-                <LogoutExitIcon className="h-4 w-4" />
+                <LogoutExitIcon className="h-4 w-4 shrink-0" />
                 <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
               </button>
             </div>
