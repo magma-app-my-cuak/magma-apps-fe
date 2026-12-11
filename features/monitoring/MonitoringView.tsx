@@ -4,15 +4,13 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState } from "react";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/ui/StateViews";
-import {
-  FreshnessBadge,
-  GeoRiskBadge,
-  MagmaLevelBadge,
-  SafetyStatusBadge,
-} from "@/components/ui/StatusBadges";
 import { useConsole } from "@/features/console/ConsoleContext";
+import type { MapZoomCommand } from "@/features/monitoring/HazardMapCanvas";
+import { MapBasemapSwitcher } from "@/features/monitoring/MapBasemapSwitcher";
+import { MapInspectorDrawer } from "@/features/monitoring/MapInspectorDrawer";
+import { MapLegendOverlay } from "@/features/monitoring/MapLegendOverlay";
+import type { BasemapId } from "@/features/monitoring/mapBasemaps";
 import { SIMULATED_FAMILY_CIRCLES } from "@/lib/data/simulationDataset";
-import { formatTimeWib } from "@/lib/geo/hazardMath";
 
 const DynamicHazardMapCanvas = dynamic(
   () =>
@@ -22,7 +20,7 @@ const DynamicHazardMapCanvas = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-120 w-full animate-pulse rounded-lg border border-border bg-surface p-6 text-sm text-muted">
+      <div className="flex h-full w-full animate-pulse items-center justify-center bg-canvas p-6 text-sm text-muted">
         Memuat kanvas peta geohazard MAGMA...
       </div>
     ),
@@ -45,24 +43,38 @@ export function MonitoringView() {
   const [showMemberLayer, setShowMemberLayer] = useState(true);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [selectedHazardId, setSelectedHazardId] = useState<string | null>(null);
+  const [basemapId, setBasemapId] = useState<BasemapId>("osm");
+  const [zoomLevel, setZoomLevel] = useState(11);
+  const [zoomCommand, setZoomCommand] = useState<MapZoomCommand | null>(null);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+
+  function dispatchZoom(type: MapZoomCommand["type"]) {
+    setZoomCommand((prev) => ({ type, seq: (prev?.seq ?? 0) + 1 }));
+  }
 
   if (faultMode === "loading") {
     return (
-      <LoadingPanel label="Memuat koordinat warga terakhir dan layer bahaya geologi..." />
+      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
+        <LoadingPanel label="Memuat koordinat warga terakhir dan layer bahaya geologi..." />
+      </div>
     );
   }
 
   if (faultMode === "error") {
     return (
-      <ErrorPanel
-        title="Gagal memuat data monitoring lokasi"
-        message="Koneksi ke layanan lokasi gagal pada skenario uji. Coba muat ulang untuk kembali ke mode normal."
-        onRetry={resetRegionFilter}
-      />
+      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
+        <ErrorPanel
+          title="Gagal memuat data monitoring lokasi"
+          message="Koneksi ke layanan lokasi gagal pada skenario uji. Coba muat ulang untuk kembali ke mode normal."
+          onRetry={resetRegionFilter}
+        />
+      </div>
     );
   }
 
   const magmaUnavailable = faultMode === "magma_down";
+  const isEmpty = faultMode === "empty" || uniqueFilteredMembers.length === 0;
 
   const selectedMember =
     uniqueFilteredMembers.find((m) => m.id === selectedMemberId) ??
@@ -75,9 +87,9 @@ export function MonitoringView() {
     null;
 
   const parentFamily = selectedMember
-    ? SIMULATED_FAMILY_CIRCLES.find((c) =>
+    ? (SIMULATED_FAMILY_CIRCLES.find((c) =>
         c.memberIds.includes(selectedMember.id)
-      )
+      ) ?? null)
     : null;
 
   const unlocatedCount = uniqueFilteredMembers.filter(
@@ -85,236 +97,245 @@ export function MonitoringView() {
   ).length;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-navy">
-            Monitoring Peta &amp; Filter Geografis
-          </h1>
-          <p className="mt-1 text-sm text-muted">
-            Wilayah aktif: <span className="font-semibold text-ink">{activeRegionLabel}</span>. Keanggotaan wilayah ditentukan oleh GPS terakhir yang diizinkan, bukan alamat domisili.
-          </p>
+    <div className="relative h-[calc(100dvh-9rem)] min-h-[540px] w-full overflow-hidden bg-canvas lg:h-[calc(100dvh-4rem)]">
+      {/* Full-bleed Leaflet Map Canvas */}
+      <DynamicHazardMapCanvas
+        members={isEmpty ? [] : uniqueFilteredMembers}
+        hazards={scopedHazards}
+        filter={filter}
+        magmaUnavailable={magmaUnavailable}
+        showHazardLayer={showHazardLayer}
+        showMemberLayer={showMemberLayer}
+        selectedMemberId={selectedMember?.id ?? null}
+        selectedHazardId={selectedHazard?.id ?? null}
+        basemapId={basemapId}
+        zoomCommand={zoomCommand}
+        onZoomChange={setZoomLevel}
+        onSelectMember={(id) => {
+          setSelectedMemberId(id);
+          setInspectorOpen(true);
+        }}
+        onSelectHazard={(id) => {
+          setSelectedHazardId(id);
+          setInspectorOpen(true);
+          const hazard = scopedHazards.find((item) => item.id === id);
+          if (hazard && filter.useRadiusFilter) {
+            updateRadiusFilter({
+              radiusCenterLat: hazard.latitude,
+              radiusCenterLng: hazard.longitude,
+            });
+          }
+        }}
+      />
+
+      {/* Top Floating HUD */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2">
+        {/* Left HUD Bar + Collapsible Layer & Radius Panel */}
+        <div className="pointer-events-auto flex max-w-full flex-col items-start gap-2">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface/95 px-3 py-2 shadow-sm backdrop-blur-xs">
+            <span className="rounded-md bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-obsidian">
+              SIMULASI
+            </span>
+            <div className="min-w-0 pr-1">
+              <h1 className="text-sm font-bold leading-tight text-navy">
+                Monitoring Peta MAGMA
+              </h1>
+              <p className="text-[11px] font-medium text-muted">
+                {activeRegionLabel} · {uniqueFilteredMembers.length} warga
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-expanded={controlsOpen}
+              onClick={() => setControlsOpen((prev) => !prev)}
+              className={`min-h-11 rounded-lg border px-3 text-xs font-semibold transition ${
+                controlsOpen
+                  ? "border-primary-strong bg-primary-soft text-primary-strong"
+                  : "border-border bg-surface text-navy hover:border-navy"
+              }`}
+            >
+              Layer &amp; Radius
+            </button>
+            <Link
+              href="/broadcast"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary-strong px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-navy"
+            >
+              Broadcast
+            </Link>
+          </div>
+
+          {controlsOpen ? (
+            <section
+              aria-label="Kontrol layer dan radius operator"
+              className="w-96 max-w-[calc(100vw-1.5rem)] space-y-3 rounded-lg border border-border bg-surface/95 p-4 shadow-sm backdrop-blur-xs"
+            >
+              <div className="flex flex-col gap-2">
+                <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-navy">
+                  <input
+                    type="checkbox"
+                    checked={showHazardLayer}
+                    onChange={(e) => setShowHazardLayer(e.target.checked)}
+                    className="h-4 w-4 accent-primary-strong"
+                  />
+                  <span>Layer Bahaya MAGMA (Simulasi)</span>
+                </label>
+
+                <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-navy">
+                  <input
+                    type="checkbox"
+                    checked={showMemberLayer}
+                    onChange={(e) => setShowMemberLayer(e.target.checked)}
+                    className="h-4 w-4 accent-primary-strong"
+                  />
+                  <span>Marker Lokasi Warga ({uniqueFilteredMembers.length})</span>
+                </label>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-border bg-canvas p-3">
+                <label className="inline-flex min-h-9 items-center gap-2 text-xs font-semibold text-navy">
+                  <input
+                    type="checkbox"
+                    checked={filter.useRadiusFilter}
+                    onChange={(e) =>
+                      updateRadiusFilter({ useRadiusFilter: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-primary-strong"
+                  />
+                  <span>Aktifkan Radius Seleksi Operator</span>
+                </label>
+
+                <div className="flex items-center gap-3">
+                  <label htmlFor="operator-radius-km" className="sr-only">
+                    Radius seleksi dalam kilometer
+                  </label>
+                  <input
+                    id="operator-radius-km"
+                    type="range"
+                    min={2}
+                    max={25}
+                    step={1}
+                    disabled={!filter.useRadiusFilter}
+                    value={filter.radiusKm}
+                    onChange={(e) =>
+                      updateRadiusFilter({ radiusKm: Number(e.target.value) })
+                    }
+                    className="flex-1 accent-primary-strong disabled:opacity-50"
+                  />
+                  <span className="font-mono text-xs font-bold text-navy">
+                    {filter.radiusKm} km
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted">
+                  (Area seleksi, bukan radius bahaya resmi)
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setFaultMode(magmaUnavailable ? "normal" : "magma_down")
+                }
+                className="min-h-11 w-full rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy transition hover:border-primary-strong"
+              >
+                {magmaUnavailable
+                  ? "Pulihkan Layer MAGMA (Simulasi)"
+                  : "Uji Layer MAGMA Gagal"}
+              </button>
+            </section>
+          ) : null}
+
+          {magmaUnavailable ? (
+            <div
+              role="alert"
+              className="max-w-md rounded-lg border border-status-warn/30 bg-status-warn-soft p-3 text-xs text-status-warn shadow-sm"
+            >
+              <p className="font-bold">
+                Data bahaya MAGMA tidak tersedia saat ini
+              </p>
+              <p className="mt-1 text-ink">
+                Sesuai prosedur MVP, monitoring lokasi warga dan broadcast SMS tetap berjalan normal. Ketiadaan layer bahaya tidak berarti wilayah aman.
+              </p>
+            </div>
+          ) : null}
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              setFaultMode(magmaUnavailable ? "normal" : "magma_down")
-            }
-            className="min-h-11 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-primary-strong"
-          >
-            {magmaUnavailable
-              ? "Pulihkan Layer MAGMA (Simulasi)"
-              : "Uji Layer MAGMA Gagal"}
-          </button>
-          <Link
-            href="/broadcast"
-            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary-strong px-4 py-2 text-sm font-semibold text-white transition hover:bg-navy"
-          >
-            Targetkan Broadcast Wilayah Ini
-          </Link>
+        {/* Right Zoom Toolbar + Collapsible Inspector Drawer */}
+        <div className="pointer-events-auto flex max-w-full flex-col items-end gap-2">
+          <div className="flex items-center gap-1.5 rounded-lg border border-border bg-surface/95 p-1.5 shadow-sm backdrop-blur-xs">
+            <button
+              type="button"
+              onClick={() => dispatchZoom("out")}
+              aria-label="Perkecil peta"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-sm font-bold text-navy hover:border-navy"
+            >
+              -
+            </button>
+            <span
+              aria-label={`Tingkat zoom ${zoomLevel}`}
+              className="min-w-12 text-center font-mono text-xs font-semibold text-ink"
+            >
+              Z{zoomLevel}
+            </span>
+            <button
+              type="button"
+              onClick={() => dispatchZoom("in")}
+              aria-label="Perbesar peta"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-sm font-bold text-navy hover:border-navy"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onClick={() => dispatchZoom("reset")}
+              className="min-h-11 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-navy"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              aria-expanded={inspectorOpen}
+              onClick={() => setInspectorOpen((prev) => !prev)}
+              className={`min-h-11 rounded-lg border px-3 text-xs font-semibold transition ${
+                inspectorOpen
+                  ? "border-primary-strong bg-primary-soft text-primary-strong"
+                  : "border-border bg-surface text-navy hover:border-navy"
+              }`}
+            >
+              Detail
+            </button>
+          </div>
+
+          {inspectorOpen ? (
+            <MapInspectorDrawer
+              selectedMember={selectedMember}
+              parentFamily={parentFamily}
+              selectedHazard={selectedHazard}
+              magmaUnavailable={magmaUnavailable}
+              onClose={() => setInspectorOpen(false)}
+            />
+          ) : null}
         </div>
       </div>
 
-      {magmaUnavailable ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-status-warn/30 bg-status-warn-soft p-4 text-sm text-status-warn"
-        >
-          <p className="font-bold">Data bahaya MAGMA tidak tersedia saat ini</p>
-          <p className="mt-1 text-xs text-ink">
-            Sesuai prosedur MVP, monitoring lokasi warga dan broadcast SMS tetap berjalan normal. Ketiadaan layer bahaya tidak berarti wilayah aman.
-          </p>
+      {/* Bottom Floating Legend + Basemap Switcher */}
+      <div className="pointer-events-none absolute inset-x-3 bottom-7 z-20 flex flex-wrap items-end justify-between gap-2">
+        <MapLegendOverlay unlocatedCount={unlocatedCount} />
+        <MapBasemapSwitcher value={basemapId} onChange={setBasemapId} />
+      </div>
+
+      {/* Empty Filter Overlay */}
+      {isEmpty ? (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
+          <div className="pointer-events-auto max-w-md shadow-sm">
+            <EmptyPanel
+              title="Tidak ada marker GPS pada filter geografis ini"
+              description="Coba perbesar radius seleksi operator atau reset filter kecamatan/kabupaten."
+              actionLabel="Reset Filter"
+              onAction={resetRegionFilter}
+            />
+          </div>
         </div>
       ) : null}
-
-      {/* Layer Controls & Operator Selection Radius */}
-      <section className="rounded-lg border border-border bg-surface p-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-4">
-            <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-navy">
-              <input
-                type="checkbox"
-                checked={showHazardLayer}
-                onChange={(e) => setShowHazardLayer(e.target.checked)}
-                className="h-4 w-4 accent-primary-strong"
-              />
-              <span>Layer Bahaya MAGMA (Simulasi)</span>
-            </label>
-
-            <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-navy">
-              <input
-                type="checkbox"
-                checked={showMemberLayer}
-                onChange={(e) => setShowMemberLayer(e.target.checked)}
-                className="h-4 w-4 accent-primary-strong"
-              />
-              <span>Marker Lokasi Warga ({uniqueFilteredMembers.length})</span>
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-canvas px-3 py-2">
-            <label className="inline-flex min-h-9 items-center gap-2 text-xs font-semibold text-navy">
-              <input
-                type="checkbox"
-                checked={filter.useRadiusFilter}
-                onChange={(e) =>
-                  updateRadiusFilter({ useRadiusFilter: e.target.checked })
-                }
-                className="h-4 w-4 accent-primary-strong"
-              />
-              <span>Aktifkan Radius Seleksi Operator</span>
-            </label>
-
-            <label htmlFor="operator-radius-km" className="sr-only">
-              Radius seleksi dalam kilometer
-            </label>
-            <input
-              id="operator-radius-km"
-              type="range"
-              min={2}
-              max={25}
-              step={1}
-              disabled={!filter.useRadiusFilter}
-              value={filter.radiusKm}
-              onChange={(e) =>
-                updateRadiusFilter({ radiusKm: Number(e.target.value) })
-              }
-              className="accent-primary-strong disabled:opacity-50"
-            />
-            <span className="font-mono text-xs font-bold text-navy">
-              {filter.radiusKm} km
-            </span>
-            <span className="text-[11px] text-muted">
-              (Area seleksi, bukan radius bahaya resmi)
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {faultMode === "empty" || uniqueFilteredMembers.length === 0 ? (
-        <EmptyPanel
-          title="Tidak ada marker GPS pada filter geografis ini"
-          description="Coba perbesar radius seleksi operator atau reset filter kecamatan/kabupaten."
-          actionLabel="Reset Filter"
-          onAction={resetRegionFilter}
-        />
-      ) : (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="space-y-3 lg:col-span-2">
-            <DynamicHazardMapCanvas
-              members={uniqueFilteredMembers}
-              hazards={scopedHazards}
-              filter={filter}
-              magmaUnavailable={magmaUnavailable}
-              showHazardLayer={showHazardLayer}
-              showMemberLayer={showMemberLayer}
-              selectedMemberId={selectedMember?.id ?? null}
-              selectedHazardId={selectedHazard?.id ?? null}
-              onSelectMember={(id) => setSelectedMemberId(id)}
-              onSelectHazard={(id) => {
-                setSelectedHazardId(id);
-                const h = scopedHazards.find((item) => item.id === id);
-                if (h && filter.useRadiusFilter) {
-                  updateRadiusFilter({
-                    radiusCenterLat: h.latitude,
-                    radiusCenterLng: h.longitude,
-                  });
-                }
-              }}
-            />
-
-            {unlocatedCount > 0 ? (
-              <p className="text-xs text-muted">
-                Catatan: {unlocatedCount} warga dalam filter wilayah saat ini tidak memiliki koordinat GPS terakhir sehingga tidak muncul di peta dan tidak ditarget otomatis oleh filter lokasi.
-              </p>
-            ) : null}
-          </div>
-
-          {/* Inspector Column */}
-          <aside className="space-y-4">
-            <section className="rounded-lg border border-border bg-surface p-4">
-              <h2 className="text-sm font-bold text-navy">
-                Detail Marker Warga Terpilih
-              </h2>
-              {selectedMember ? (
-                <div className="mt-3 space-y-2.5 text-sm">
-                  <p className="font-semibold text-navy">
-                    {selectedMember.displayName}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    <SafetyStatusBadge status={selectedMember.safetyStatus} />
-                    <FreshnessBadge
-                      freshness={selectedMember.location.freshness}
-                    />
-                    <GeoRiskBadge risk={selectedMember.geoRisk} />
-                  </div>
-                  <p className="text-xs text-ink">
-                    {selectedMember.location.locationLabel}
-                  </p>
-                  <p className="font-mono text-xs text-muted">
-                    GPS:{" "}
-                    {selectedMember.location.latitude !== null &&
-                    selectedMember.location.longitude !== null
-                      ? `${selectedMember.location.latitude.toFixed(4)}, ${selectedMember.location.longitude.toFixed(4)} (±${selectedMember.location.accuracyMeters ?? "?"}m)`
-                      : "Tidak tersedia"}
-                  </p>
-                  <p className="font-mono text-xs text-muted">
-                    Update GPS: {formatTimeWib(selectedMember.location.recordedAt)}
-                  </p>
-                  {selectedMember.checkInNote ? (
-                    <p className="rounded-lg border border-border bg-canvas p-2.5 text-xs text-ink">
-                      Catatan check-in: {selectedMember.checkInNote}
-                    </p>
-                  ) : null}
-                  {parentFamily ? (
-                    <Link
-                      href={`/families/${parentFamily.id}`}
-                      className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-primary-strong hover:text-primary-strong"
-                    >
-                      Buka Detail {parentFamily.name}
-                    </Link>
-                  ) : null}
-                </div>
-              ) : (
-                <p className="mt-2 text-xs text-muted">
-                  Klik salah satu marker warga di peta untuk memeriksa detailnya.
-                </p>
-              )}
-            </section>
-
-            <section className="rounded-lg border border-border bg-surface p-4">
-              <h2 className="text-sm font-bold text-navy">
-                Info Layer Geohazard MAGMA
-              </h2>
-              {magmaUnavailable ? (
-                <p className="mt-2 text-xs text-status-warn">
-                  Layer bahaya tidak tersedia saat ini.
-                </p>
-              ) : selectedHazard ? (
-                <div className="mt-3 space-y-2">
-                  <MagmaLevelBadge level={selectedHazard.alertLevel} />
-                  <p className="text-sm font-semibold text-navy">
-                    {selectedHazard.title}
-                  </p>
-                  <p className="text-xs text-ink">{selectedHazard.summary}</p>
-                  <p className="font-mono text-[11px] text-muted">
-                    Sumber: {selectedHazard.sourceLabel}
-                  </p>
-                  <p className="font-mono text-[11px] text-muted">
-                    Pembaruan: {formatTimeWib(selectedHazard.updatedAt)}
-                  </p>
-                </div>
-              ) : (
-                <p className="mt-2 text-xs text-muted">
-                  Tidak ada data bahaya untuk wilayah yang dipilih.
-                </p>
-              )}
-            </section>
-          </aside>
-        </div>
-      )}
     </div>
   );
 }

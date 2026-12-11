@@ -40,6 +40,8 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const isFullBleedMap =
+    pathname === "/monitoring" || pathname.startsWith("/monitoring/");
 
   const selectedKabupaten = allowedRegions.find(
     (region) => region.id === filter.kabupatenId
@@ -92,7 +94,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
       {/* Desktop sidebar */}
       <aside
         aria-label="Navigasi utama"
-        className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-surface lg:flex"
+        className="fixed inset-y-0 left-0 z-30 hidden w-72 flex-col border-r border-border bg-surface lg:flex"
       >
         <div className="flex h-16 items-center gap-2.5 border-b border-border px-5">
           <span
@@ -201,9 +203,15 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
       ) : null}
 
       {/* Topbar & Main Content */}
-      <div className="lg:pl-60">
+      <div className="lg:pl-72">
         <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur-xs lg:h-16">
-          <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 md:flex-row md:flex-wrap md:items-center md:justify-between lg:h-full lg:flex-nowrap lg:px-6 lg:py-0">
+          <div
+            className={
+              isFullBleedMap
+                ? "flex flex-col gap-3 px-4 py-3 md:flex-row md:flex-wrap md:items-center md:justify-between lg:h-full lg:flex-nowrap lg:px-6 lg:py-0"
+                : "mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 md:flex-row md:flex-wrap md:items-center md:justify-between lg:h-full lg:flex-nowrap lg:px-6 lg:py-0"
+            }
+          >
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
@@ -266,7 +274,13 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto max-w-7xl px-4 py-6 lg:px-6">{children}</main>
+        <main
+          className={
+            isFullBleedMap ? "w-full" : "mx-auto max-w-7xl px-4 py-6 lg:px-6"
+          }
+        >
+          {children}
+        </main>
       </div>
     </div>
   );

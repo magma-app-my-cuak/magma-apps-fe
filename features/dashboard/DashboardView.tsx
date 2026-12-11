@@ -126,30 +126,13 @@ export function DashboardView() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-navy">
-            Overview Keselamatan Wilayah
-          </h1>
-          <p className="mt-1 text-sm text-muted">
-            Cakupan aktif: <span className="font-semibold text-ink">{activeRegionLabel}</span>. Statistik dihitung berdasarkan lokasi GPS terakhir yang diizinkan (data simulasi).
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/monitoring"
-            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-surface px-4 py-2 text-sm font-semibold text-navy transition hover:border-navy"
-          >
-            Buka Peta MAGMA
-          </Link>
-          <Link
-            href="/broadcast"
-            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary-strong px-4 py-2 text-sm font-semibold text-white transition hover:bg-navy"
-          >
-            Siapkan Broadcast SMS
-          </Link>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-navy">
+          Overview Keselamatan Wilayah
+        </h1>
+        <p className="mt-1 text-sm text-muted">
+          Cakupan aktif: <span className="font-semibold text-ink">{activeRegionLabel}</span>. Statistik dihitung berdasarkan lokasi GPS terakhir yang diizinkan (data simulasi).
+        </p>
       </div>
 
       {/* Focal Priority Callout */}

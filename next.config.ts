@@ -30,7 +30,7 @@ const securityHeaders = [
       "object-src 'none'",
       `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
+      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.fr https://*.tile.opentopomap.org https://server.arcgisonline.com",
       "font-src 'self'",
       "connect-src 'self'",
     ].join("; "),

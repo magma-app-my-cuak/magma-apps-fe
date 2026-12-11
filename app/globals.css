@@ -79,3 +79,23 @@
     scroll-behavior: auto !important;
   }
 }
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  background-color: #eef1f6;
+}
+
+.leaflet-container img.leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.9) !important;
+  color: var(--color-muted) !important;
+  font-size: 11px !important;
+}
+
+.leaflet-control-attribution a {
+  color: var(--color-navy) !important;
+}
