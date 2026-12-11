@@ -7,13 +7,11 @@ import {
   SosBeaconIcon,
   UnconfirmedQuestionIcon,
 } from "@/components/ui/Icons";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/ui/StateViews";
 import { useConsole } from "@/features/console/ConsoleContext";
 import { DashboardOverviewMap } from "@/features/dashboard/DashboardOverviewMap";
 import { DashboardTables } from "@/features/dashboard/DashboardTables";
 import { MagmaStatusSummaryCard } from "@/features/dashboard/MagmaStatusSummaryCard";
 import { useMagmaData } from "@/features/monitoring/hooks/useMagmaData";
-import { useMyLocationCheck } from "@/features/monitoring/hooks/useMyLocationCheck";
 
 export function DashboardView() {
   const {
@@ -22,7 +20,7 @@ export function DashboardView() {
     setKecamatanId,
     setKabupatenId,
     resetRegionFilter,
-    faultMode,
+    refreshTick,
     refreshNow,
     uniqueFilteredMembers,
     filteredMembers,
@@ -31,35 +29,7 @@ export function DashboardView() {
     activeRegionLabel,
   } = useConsole();
 
-  const magma = useMagmaData();
-  const locationCheck = useMyLocationCheck();
-
-  if (faultMode === "loading") {
-    return (
-      <LoadingPanel label="Memuat statistik keselamatan wilayah dan ringkasan Family Circle..." />
-    );
-  }
-
-  if (faultMode === "error") {
-    return (
-      <ErrorPanel
-        title="Gagal memuat ringkasan statistik wilayah"
-        message="Backend bersama tidak merespons pada skenario uji. Angka KPI sengaja tidak ditampilkan agar tidak memalsukan data keselamatan."
-        onRetry={resetRegionFilter}
-      />
-    );
-  }
-
-  if (faultMode === "empty") {
-    return (
-      <EmptyPanel
-        title="Belum ada pengguna di wilayah terpilih"
-        description={`Tidak ditemukan data warga atau Family Circle untuk filter "${activeRegionLabel}".`}
-        actionLabel="Reset Filter Wilayah"
-        onAction={resetRegionFilter}
-      />
-    );
-  }
+  const magma = useMagmaData(refreshTick);
 
   const totalUniqueUsers = uniqueFilteredMembers.length;
   const totalUniqueFamilies = filteredFamilies.length;
@@ -89,7 +59,7 @@ export function DashboardView() {
           <p className="mt-1 text-sm text-muted">
             Cakupan aktif:{" "}
             <span className="font-semibold text-ink">{activeRegionLabel}</span>.
-            Statistik dihitung berdasarkan lokasi GPS terakhir yang diizinkan (data simulasi).
+            Statistik dihitung berdasarkan lokasi GPS terakhir yang diizinkan.
           </p>
         </div>
 
@@ -220,33 +190,56 @@ export function DashboardView() {
             </button>
           </div>
 
-          <div
-            role="img"
-            aria-label={`Distribusi status: ${sosUsers} SOS Aktif, ${unconfirmedUsers} Belum Konfirmasi, ${safeUsers} Aman Terkonfirmasi`}
-            className="mt-5 flex h-7 w-full overflow-hidden rounded-lg border border-border bg-canvas"
-          >
-            {sosUsers > 0 ? (
-              <div
-                style={{ width: `${(sosUsers / totalUniqueUsers) * 100}%` }}
-                className="bg-status-sos"
-                title={`SOS Aktif: ${sosUsers}`}
-              />
-            ) : null}
-            {unconfirmedUsers > 0 ? (
-              <div
-                style={{ width: `${(unconfirmedUsers / totalUniqueUsers) * 100}%` }}
-                className="bg-status-warn"
-                title={`Belum Konfirmasi: ${unconfirmedUsers}`}
-              />
-            ) : null}
-            {safeUsers > 0 ? (
-              <div
-                style={{ width: `${(safeUsers / totalUniqueUsers) * 100}%` }}
-                className="bg-status-safe"
-                title={`Aman Terkonfirmasi: ${safeUsers}`}
-              />
-            ) : null}
-          </div>
+          {totalUniqueUsers === 0 ? (
+            <div
+              role="status"
+              className="mt-5 flex flex-col items-start justify-between gap-3 rounded-lg border border-border bg-canvas p-4 sm:flex-row sm:items-center"
+            >
+              <div>
+                <p className="text-sm font-semibold text-navy">
+                  Tidak ada pengguna unik pada cakupan filter saat ini
+                </p>
+                <p className="mt-0.5 text-xs text-muted">
+                  Ubah pilihan kabupaten/kecamatan atau perluas filter radius untuk melihat distribusi status keselamatan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={resetRegionFilter}
+                className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-primary-strong"
+              >
+                Reset Filter Wilayah
+              </button>
+            </div>
+          ) : (
+            <div
+              role="img"
+              aria-label={`Distribusi status: ${sosUsers} SOS Aktif, ${unconfirmedUsers} Belum Konfirmasi, ${safeUsers} Aman Terkonfirmasi`}
+              className="mt-5 flex h-7 w-full overflow-hidden rounded-lg border border-border bg-canvas"
+            >
+              {sosUsers > 0 ? (
+                <div
+                  style={{ width: `${(sosUsers / totalUniqueUsers) * 100}%` }}
+                  className="bg-status-sos"
+                  title={`SOS Aktif: ${sosUsers}`}
+                />
+              ) : null}
+              {unconfirmedUsers > 0 ? (
+                <div
+                  style={{ width: `${(unconfirmedUsers / totalUniqueUsers) * 100}%` }}
+                  className="bg-status-warn"
+                  title={`Belum Konfirmasi: ${unconfirmedUsers}`}
+                />
+              ) : null}
+              {safeUsers > 0 ? (
+                <div
+                  style={{ width: `${(safeUsers / totalUniqueUsers) * 100}%` }}
+                  className="bg-status-safe"
+                  title={`Aman Terkonfirmasi: ${safeUsers}`}
+                />
+              ) : null}
+            </div>
+          )}
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-status-sos/20 bg-status-sos-soft p-3">
@@ -282,7 +275,6 @@ export function DashboardView() {
           combinedStatus={magma.combinedStatus}
           isLoading={magma.isLoading}
           isRefreshing={magma.isRefreshing}
-          magmaUnavailable={faultMode === "magma_down"}
           onRefresh={magma.refresh}
         />
       </div>
@@ -291,10 +283,9 @@ export function DashboardView() {
         members={uniqueFilteredMembers}
         hazards={scopedHazards}
         filter={filter}
-        magmaUnavailable={faultMode === "magma_down"}
+        magmaUnavailable={magma.combinedStatus.allUnavailable}
         onResetFilter={resetRegionFilter}
         magma={magma}
-        locationCheck={locationCheck}
       />
 
       <DashboardTables

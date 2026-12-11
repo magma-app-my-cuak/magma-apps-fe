@@ -2,67 +2,50 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/ui/StateViews";
+import { EmptyPanel } from "@/components/ui/StateViews";
 import {
   FreshnessBadge,
   GeoRiskBadge,
   SafetyStatusBadge,
 } from "@/components/ui/StatusBadges";
 import { useConsole } from "@/features/console/ConsoleContext";
-import { SIMULATED_MAGMA_HAZARDS } from "@/lib/data/simulationDataset";
 import {
   calculateMemberHazardDistances,
   formatDistanceKm,
 } from "@/lib/geo/distanceCalc";
 import { formatTimeWib, matchesRegionFilter } from "@/lib/geo/hazardMath";
+import type { MemberHazardDistance } from "@/types/cuak";
 
 export function FamilyDetailView({ familyId }: { familyId: string }) {
-  const { scopedFamilies, filter, operator, faultMode, resetRegionFilter } =
-    useConsole();
+  const { scopedFamilies, scopedHazards, filter, operator } = useConsole();
 
   const familyView = scopedFamilies.find((item) => item.circle.id === familyId);
-  const magmaUnavailable = faultMode === "magma_down";
-
-  const operatorHazards = useMemo(
-    () =>
-      SIMULATED_MAGMA_HAZARDS.filter((h) =>
-        operator.allowedKabupatenIds.includes(h.kabupatenId)
-      ),
-    [operator.allowedKabupatenIds]
-  );
 
   const distanceByMemberId = useMemo(() => {
-    if (!familyView) return new Map();
+    if (!familyView) return new Map<string, MemberHazardDistance>();
     const rows = calculateMemberHazardDistances(
       familyView.visibleMembers,
-      operatorHazards,
-      { magmaUnavailable }
+      scopedHazards
     );
     return new Map(rows.map((row) => [row.memberId, row]));
-  }, [familyView, operatorHazards, magmaUnavailable]);
-
-  if (faultMode === "loading") {
-    return <LoadingPanel label="Memuat detail anggota Family Circle..." />;
-  }
-
-  if (faultMode === "error") {
-    return (
-      <ErrorPanel
-        title="Gagal memuat detail keluarga"
-        message="Data anggota tidak dapat diambil pada skenario uji error."
-        onRetry={resetRegionFilter}
-      />
-    );
-  }
+  }, [familyView, scopedHazards]);
 
   if (!familyView) {
     return (
-      <EmptyPanel
-        title="Family Circle tidak ditemukan atau di luar cakupan izin"
-        description="Sesuai aturan privasi wilayah, operator hanya dapat membuka detail keluarga yang memiliki anggota dalam wilayah tugasnya."
-        actionLabel="Reset Filter"
-        onAction={resetRegionFilter}
-      />
+      <div className="space-y-4">
+        <EmptyPanel
+          title="Family Circle tidak ditemukan atau di luar cakupan izin"
+          description="Sesuai aturan privasi wilayah, operator hanya dapat membuka detail keluarga yang memiliki anggota dalam wilayah tugasnya."
+        />
+        <div className="flex justify-center">
+          <Link
+            href="/families"
+            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary-strong px-4 py-2 text-sm font-semibold text-white transition hover:bg-navy"
+          >
+            Kembali ke Daftar Family Circle
+          </Link>
+        </div>
+      </div>
     );
   }
 
@@ -74,7 +57,7 @@ export function FamilyDetailView({ familyId }: { familyId: string }) {
         <div>
           <Link
             href="/families"
-            className="inline-flex min-h-9 items-center text-xs font-semibold text-primary-strong hover:underline"
+            className="inline-flex min-h-11 items-center text-xs font-semibold text-primary-strong hover:underline"
           >
             &larr; Kembali ke Daftar Family Circle
           </Link>
@@ -198,13 +181,9 @@ export function FamilyDetailView({ familyId }: { familyId: string }) {
                   <div className="flex flex-wrap items-start justify-between gap-2 border-t border-border pt-1.5">
                     <dt className="text-muted">Jarak ke Titik MAGMA Terdekat:</dt>
                     <dd className="text-right">
-                      {magmaUnavailable ? (
-                        <span className="font-semibold text-status-warn">
-                          Jarak ke titik MAGMA tidak tersedia
-                        </span>
-                      ) : !dist ||
-                        !dist.hasCoordinates ||
-                        dist.distanceToNearestKm === null ? (
+                      {!dist ||
+                      !dist.hasCoordinates ||
+                      dist.distanceToNearestKm === null ? (
                         <span className="font-semibold text-status-stale">
                           Tidak dapat dihitung (GPS tidak tersedia)
                         </span>
@@ -214,11 +193,6 @@ export function FamilyDetailView({ familyId }: { familyId: string }) {
                             <span className="font-mono font-bold text-navy">
                               {formatDistanceKm(dist.distanceToNearestKm)}
                             </span>
-                            {dist.isSimulatedGps || dist.isSimulatedHazard ? (
-                              <span className="rounded bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-obsidian">
-                                SIMULASI
-                              </span>
-                            ) : null}
                           </div>
                           <p className="text-[11px] text-muted">
                             ke {dist.nearestHazardTitle?.split(" (")[0] ?? "Titik MAGMA"}
@@ -228,7 +202,7 @@ export function FamilyDetailView({ familyId }: { familyId: string }) {
                           </p>
                           {dist.freshness === "stale" ? (
                             <p className="text-[11px] font-medium text-status-stale">
-                              Lokasi Basi (&gt;30m) — koordinat terakhir mungkin sudah berubah.
+                              Lokasi Basi (&gt;30m): koordinat terakhir mungkin sudah berubah.
                             </p>
                           ) : null}
                         </div>

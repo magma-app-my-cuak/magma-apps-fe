@@ -109,7 +109,7 @@ export function VolcanoDetailCard({
             <button
               type="button"
               onClick={() => onRetry(code)}
-              className="mt-2 min-h-10 rounded-lg border border-status-sos/35 bg-surface px-3 text-xs font-semibold text-status-sos hover:border-navy hover:text-navy"
+              className="mt-2 min-h-11 rounded-lg border border-status-sos/35 bg-surface px-3 text-xs font-semibold text-status-sos hover:border-navy hover:text-navy"
             >
               Muat Ulang Detail
             </button>
@@ -174,7 +174,7 @@ export function VolcanoDetailCard({
                     <p className="font-semibold text-navy">Kegempaan</p>
                     <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
                       {latestVar.seismicDescriptions.map((item, idx) => (
-                        <li key={idx}>{item}</li>
+                        <li key={`${idx}-${item.slice(0, 24)}`}>{item}</li>
                       ))}
                     </ul>
                   </div>
@@ -194,7 +194,7 @@ export function VolcanoDetailCard({
                     href={varShareUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-10 items-center font-semibold text-primary-strong underline hover:text-navy"
+                    className="inline-flex min-h-11 items-center font-semibold text-primary-strong underline hover:text-navy"
                   >
                     Buka Laporan VAR Resmi di MAGMA Indonesia
                   </a>
@@ -243,7 +243,7 @@ export function VolcanoDetailCard({
                     href={venShareUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-10 items-center font-semibold text-primary-strong underline hover:text-navy"
+                    className="inline-flex min-h-11 items-center font-semibold text-primary-strong underline hover:text-navy"
                   >
                     Buka Laporan VEN Resmi di MAGMA Indonesia
                   </a>

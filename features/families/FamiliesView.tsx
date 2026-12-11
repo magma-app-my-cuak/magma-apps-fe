@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Select, type SelectOption } from "@/components/ui/Select";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/ui/StateViews";
+import { EmptyPanel } from "@/components/ui/StateViews";
 import { SafetyStatusBadge } from "@/components/ui/StatusBadges";
 import { useConsole } from "@/features/console/ConsoleContext";
 import {
@@ -23,7 +23,6 @@ export function FamiliesView({
 }) {
   const {
     filteredFamilies,
-    faultMode,
     resetRegionFilter,
     activeRegionLabel,
   } = useConsole();
@@ -62,20 +61,6 @@ export function FamiliesView({
         return b.staleCount - a.staleCount;
       });
   }, [filteredFamilies, searchQuery, statusFilter]);
-
-  if (faultMode === "loading") {
-    return <LoadingPanel label="Memuat daftar Family Circle sesuai cakupan wilayah..." />;
-  }
-
-  if (faultMode === "error") {
-    return (
-      <ErrorPanel
-        title="Gagal memuat daftar Family Circle"
-        message="Layanan data keluarga tidak merespons pada skenario uji."
-        onRetry={resetRegionFilter}
-      />
-    );
-  }
 
   const statusOptions: SelectOption<FamilyStatusFilter>[] = [
     { value: "all", label: `Semua Status (${filteredFamilies.length})` },
@@ -181,7 +166,7 @@ export function FamiliesView({
               </thead>
               <tbody className="divide-y divide-border">
                 {paginated.map((entry) => (
-                  <tr key={entry.circle.id} className="hover:bg-canvas/70">
+                  <tr key={entry.circle.id} className="hover:bg-canvas">
                     <td className="py-3 pr-4">
                       <p className="font-semibold text-navy">{entry.circle.name}</p>
                       <p className="font-mono text-xs text-muted">
@@ -240,7 +225,7 @@ export function FamiliesView({
                 type="button"
                 disabled={safePage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="min-h-11 rounded-lg border border-border px-3 font-semibold text-navy hover:border-navy disabled:opacity-50"
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 font-semibold text-navy hover:border-navy disabled:opacity-50"
               >
                 Sebelumnya
               </button>
@@ -250,7 +235,7 @@ export function FamiliesView({
                 onClick={() =>
                   setCurrentPage((p) => Math.min(totalPages, p + 1))
                 }
-                className="min-h-11 rounded-lg border border-border px-3 font-semibold text-navy hover:border-navy disabled:opacity-50"
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 font-semibold text-navy hover:border-navy disabled:opacity-50"
               >
                 Berikutnya
               </button>

@@ -1,6 +1,10 @@
 import L from "leaflet";
 import { isValidCoordinatePair } from "@/lib/geo/distanceCalc";
 import { formatTimeWib } from "@/lib/geo/hazardMath";
+import {
+  clusterMembersForZoom,
+  type MemberCluster,
+} from "@/lib/geo/memberCluster";
 import type {
   FamilyMemberRecord,
   MagmaAlertLevel,
@@ -49,37 +53,15 @@ function makeSvgNode(tag: string, attrs: Record<string, string>): SVGElement {
 }
 
 function createHazardSvg(type: MagmaHazardType, color: string): SVGElement {
-  const svg = makeSvgNode("svg", {
-    viewBox: "0 0 24 24",
-    width: "18",
-    height: "18",
-    "aria-hidden": "true",
-  });
+  const svg = makeSvgNode("svg", { viewBox: "0 0 24 24", width: "18", height: "18", "aria-hidden": "true" });
   if (type === "volcano") {
     svg.appendChild(makeSvgNode("path", { d: "M3 20L9.5 8H14.5L21 20H3Z", fill: color }));
-    svg.appendChild(
-      makeSvgNode("path", {
-        d: "M10.5 6C10.5 4.6 11.7 3.5 13.2 3.5C14.3 3.5 15.2 4.1 15.6 5",
-        fill: "none",
-        stroke: color,
-        "stroke-width": "1.8",
-        "stroke-linecap": "round",
-      })
-    );
+    svg.appendChild(makeSvgNode("path", { d: "M10.5 6C10.5 4.6 11.7 3.5 13.2 3.5C14.3 3.5 15.2 4.1 15.6 5", fill: "none", stroke: color, "stroke-width": "1.8", "stroke-linecap": "round" }));
   } else if (type === "earthquake") {
     svg.appendChild(makeSvgNode("circle", { cx: "12", cy: "12", r: "8", fill: "none", stroke: color, "stroke-width": "2" }));
     svg.appendChild(makeSvgNode("path", { d: "M12 7L17 12L12 17L7 12Z", fill: color }));
   } else if (type === "tsunami") {
-    svg.appendChild(
-      makeSvgNode("path", {
-        d: "M3 16C5.5 16 6.5 12 10 12C12 12 13 13.5 13 15C13 16.5 11.8 17.5 10.5 17.5H20M4 19.5H20M9 8.5C11.5 5.5 16.5 5.5 19 9",
-        fill: "none",
-        stroke: color,
-        "stroke-width": "2",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round",
-      })
-    );
+    svg.appendChild(makeSvgNode("path", { d: "M3 16C5.5 16 6.5 12 10 12C12 12 13 13.5 13 15C13 16.5 11.8 17.5 10.5 17.5H20M4 19.5H20M9 8.5C11.5 5.5 16.5 5.5 19 9", fill: "none", stroke: color, "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }));
   } else {
     svg.appendChild(makeSvgNode("path", { d: "M4 19L12 5L20 19H4Z", fill: "none", stroke: color, "stroke-width": "2", "stroke-linejoin": "round" }));
     svg.appendChild(makeSvgNode("path", { d: "M12 10V14M12 16.5V17", stroke: color, "stroke-width": "2", "stroke-linecap": "round" }));
@@ -170,6 +152,28 @@ export function createMemberMarkerIcon(member: FamilyMemberRecord, isSelected: b
   return L.divIcon({ html: root, className: "cuak-div-icon", iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18] });
 }
 
+export function createClusterMarkerIcon(cluster: MemberCluster): L.DivIcon {
+  const borderColor =
+    cluster.dominantStatus === "sos" ? "#b91c1c" : cluster.dominantStatus === "unconfirmed" ? "#b45309" : "#167e6c";
+  const root = makeEl("div", {
+    display: "inline-flex", flexDirection: "column", alignItems: "center",
+    gap: "2px", transform: "translate(-50%, -20px)", pointerEvents: "auto",
+  });
+  const circle = makeEl("div", {
+    minWidth: "36px", height: "36px", padding: "0 8px", borderRadius: "9999px",
+    backgroundColor: "#111a4a", border: `3px solid ${borderColor}`, color: "#ffffff",
+    fontSize: "12px", fontWeight: "700", display: "flex", alignItems: "center",
+    justifyContent: "center", boxShadow: "0 2px 8px rgba(17, 26, 74, 0.28)",
+  }, `${cluster.totalCount}`);
+  const label = makeEl("div", {
+    padding: "1px 6px", borderRadius: "5px", backgroundColor: "rgba(255, 255, 255, 0.96)",
+    border: "1px solid #e3e4e8", color: "#111a4a", fontSize: "10px", fontWeight: "700", whiteSpace: "nowrap",
+  }, cluster.label);
+  root.appendChild(circle);
+  root.appendChild(label);
+  return L.divIcon({ html: root, className: "cuak-div-icon", iconSize: [0, 0], iconAnchor: [0, 0], popupAnchor: [0, -22] });
+}
+
 export function createDistanceBadgeIcon(label: string): L.DivIcon {
   const badge = makeEl("div", {
     display: "inline-block",
@@ -197,12 +201,12 @@ export function buildHazardPopupNode(hazard: MagmaHazardRecord): HTMLElement {
   const box = makeEl("div", { minWidth: "200px", maxWidth: "260px" });
   const badges = makeEl("div", { display: "flex", flexWrap: "wrap", gap: "4px", marginBottom: "6px" });
   badges.appendChild(createPopupPill(palette.badgeLabel, palette.fg, palette.soft));
-  if (hazard.isSimulated) badges.appendChild(createPopupPill("SIMULASI", "#12161e", "#ec652b"));
+  badges.appendChild(createPopupPill("Referensi Lokal (Non-Resmi)", "#475569", "#f1f5f9"));
 
   box.appendChild(badges);
   box.appendChild(makeEl("p", { margin: "0", fontSize: "13px", fontWeight: "700", color: "#111a4a" }, hazard.title));
   box.appendChild(makeEl("p", { margin: "6px 0 0 0", fontSize: "12px", color: "#3b3e47" }, hazard.summary));
-  box.appendChild(makeEl("p", { margin: "6px 0 0 0", fontSize: "11px", color: "#5b5f6a" }, `${hazard.sourceLabel} • ${formatTimeWib(hazard.updatedAt)}`));
+  box.appendChild(makeEl("p", { margin: "6px 0 0 0", fontSize: "11px", color: "#5b5f6a" }, `${hazard.sourceLabel} | ${formatTimeWib(hazard.updatedAt)}`));
   return box;
 }
 
@@ -215,7 +219,6 @@ export function buildMemberPopupNode(member: FamilyMemberRecord): HTMLElement {
   else badges.appendChild(createPopupPill("? Belum Konfirmasi", "#b45309", "#fffbeb"));
 
   if (member.location.freshness === "stale") badges.appendChild(createPopupPill("Lokasi Basi (>30m)", "#475569", "#f1f5f9"));
-  if (member.isSimulated) badges.appendChild(createPopupPill("SIMULASI", "#12161e", "#ec652b"));
 
   box.appendChild(badges);
   box.appendChild(makeEl("p", { margin: "0", fontSize: "13px", fontWeight: "700", color: "#111a4a" }, member.displayName));
@@ -245,8 +248,11 @@ export function syncHazardGroup(
         fillOpacity: isSelected ? 0.2 : 0.12,
         weight: isSelected ? 2.5 : 1.5,
       })
-        .bindTooltip(createTooltipElement("Zona Rekomendasi MAGMA (Simulasi)"))
-        .on("click", () => onSelect(hazard.id))
+        .bindTooltip(createTooltipElement("Referensi Lokal (Non-Resmi), bukan zona resmi MAGMA"))
+        .on("click", (event) => {
+          L.DomEvent.stopPropagation(event);
+          onSelect(hazard.id);
+        })
         .addTo(group);
     }
     L.marker([hazard.latitude, hazard.longitude], {
@@ -254,7 +260,10 @@ export function syncHazardGroup(
       zIndexOffset: isSelected ? 500 : 300,
     })
       .bindPopup(buildHazardPopupNode(hazard))
-      .on("click", () => onSelect(hazard.id))
+      .on("click", (event) => {
+        L.DomEvent.stopPropagation(event);
+        onSelect(hazard.id);
+      })
       .addTo(group);
   }
 }
@@ -264,11 +273,30 @@ export function syncMemberGroup(
   members: readonly FamilyMemberRecord[],
   selectedMemberId: string | null,
   visible: boolean,
-  onSelect: (id: string) => void
+  zoomLevel: number,
+  onSelect: (id: string) => void,
+  onSelectCluster?: (cluster: MemberCluster) => void
 ): void {
   group.clearLayers();
   if (!visible) return;
-  for (const member of members) {
+
+  const { clusters, individuals } = clusterMembersForZoom(members, zoomLevel);
+
+  for (const cluster of clusters) {
+    const tooltipText = `${cluster.label}: ${cluster.totalCount} warga (SOS ${cluster.sosCount}, Belum Konfirmasi ${cluster.unconfirmedCount}, Aman ${cluster.safeCount}). Klik untuk perbesar.`;
+    L.marker([cluster.latitude, cluster.longitude], {
+      icon: createClusterMarkerIcon(cluster),
+      zIndexOffset: 450,
+    })
+      .bindTooltip(createTooltipElement(tooltipText))
+      .on("click", (event) => {
+        L.DomEvent.stopPropagation(event);
+        onSelectCluster?.(cluster);
+      })
+      .addTo(group);
+  }
+
+  for (const member of individuals) {
     if (member.location.freshness === "unavailable" || !isValidCoordinatePair(member.location.latitude, member.location.longitude)) {
       continue;
     }
@@ -278,7 +306,10 @@ export function syncMemberGroup(
       zIndexOffset: isSelected ? 600 : 400,
     })
       .bindPopup(buildMemberPopupNode(member))
-      .on("click", () => onSelect(member.id))
+      .on("click", (event) => {
+        L.DomEvent.stopPropagation(event);
+        onSelect(member.id);
+      })
       .addTo(group);
   }
 }
@@ -293,9 +324,8 @@ export function syncSelectionGroup(group: L.LayerGroup, filter: RegionFilterStat
     dashArray: "6 4",
     fillColor: "#111a4a",
     fillOpacity: 0.08,
-  })
-    .bindTooltip(createTooltipElement("Area seleksi operator, bukan radius bahaya resmi"))
-    .addTo(group);
+    interactive: false,
+  }).addTo(group);
 
   L.circleMarker([filter.radiusCenterLat, filter.radiusCenterLng], {
     radius: 4,

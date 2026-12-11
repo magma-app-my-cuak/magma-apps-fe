@@ -187,7 +187,10 @@ export function syncEarthquakeGroup(
     })
       .bindTooltip(tooltipEl)
       .bindPopup(buildEarthquakePopup(eq))
-      .on("click", () => onSelect(eq.id))
+      .on("click", (event) => {
+        L.DomEvent.stopPropagation(event);
+        onSelect(eq.id);
+      })
       .addTo(group);
   }
 }
@@ -249,6 +252,9 @@ export function syncCheckedLocationGroup(
     zIndexOffset: 800,
   })
     .bindPopup(popupNode)
+    .on("click", (event) => {
+      L.DomEvent.stopPropagation(event);
+    })
     .addTo(group);
 
   if (nearestVolcano && isValidCoordinatePair(nearestVolcano.volcano.latitude, nearestVolcano.volcano.longitude)) {
@@ -258,6 +264,7 @@ export function syncCheckedLocationGroup(
       weight: 2,
       dashArray: "5 5",
       opacity: 0.85,
+      interactive: false,
     })
       .bindTooltip(`Jarak ke G. ${v.name}: ${formatDistanceKm(nearestVolcano.distanceKm)}`, { sticky: true })
       .addTo(group);
@@ -270,6 +277,7 @@ export function syncCheckedLocationGroup(
       weight: 2,
       dashArray: "4 6",
       opacity: 0.75,
+      interactive: false,
     })
       .bindTooltip(`Jarak ke Gempa M${eq.magnitude.toFixed(1)}: ${formatDistanceKm(nearestEarthquake.distanceKm)}`, { sticky: true })
       .addTo(group);

@@ -91,55 +91,61 @@ export function DashboardTables({
         </div>
 
         <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-border text-xs font-semibold text-navy">
-                <th className="py-2.5 pr-4">Kecamatan</th>
-                <th className="px-3 py-2.5">Keluarga</th>
-                <th className="px-3 py-2.5">Pengguna Unik</th>
-                <th className="px-3 py-2.5 text-status-sos">SOS</th>
-                <th className="px-3 py-2.5 text-status-warn">Belum Konfirmasi</th>
-                <th className="px-3 py-2.5 text-status-safe">Aman</th>
-                <th className="px-3 py-2.5 text-status-stale">GPS Basi/Kosong</th>
-                <th className="py-2.5 pl-3 text-right">Fokus Wilayah</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {kecamatanRows.map((row) => (
-                <tr key={row.kecamatanId} className="hover:bg-canvas/70">
-                  <td className="py-3 pr-4">
-                    <p className="font-semibold text-navy">{row.kecamatanName}</p>
-                    <p className="text-xs text-muted">{row.kabupatenName}</p>
-                  </td>
-                  <td className="px-3 py-3 font-mono tabular-nums">{row.familyCount}</td>
-                  <td className="px-3 py-3 font-mono tabular-nums">{row.userCount}</td>
-                  <td className="px-3 py-3 font-mono font-bold tabular-nums text-status-sos">
-                    {row.sosCount}
-                  </td>
-                  <td className="px-3 py-3 font-mono font-semibold tabular-nums text-status-warn">
-                    {row.unconfirmedCount}
-                  </td>
-                  <td className="px-3 py-3 font-mono font-semibold tabular-nums text-status-safe">
-                    {row.safeCount}
-                  </td>
-                  <td className="px-3 py-3 font-mono tabular-nums text-status-stale">
-                    {row.staleCount}
-                  </td>
-                  <td className="py-3 pl-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSelectKecamatan(row.kabupatenId, row.kecamatanId)
-                      }
-                      className="min-h-11 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-navy hover:border-primary-strong hover:text-primary-strong"
-                    >
-                      Pilih Kecamatan
-                    </button>
-                  </td>
+          {kecamatanRows.length === 0 ? (
+            <p className="rounded-lg border border-border bg-canvas p-4 text-xs text-muted">
+              Tidak ada kecamatan dalam cakupan filter wilayah saat ini.
+            </p>
+          ) : (
+            <table className="min-w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-border text-xs font-semibold text-navy">
+                  <th className="py-2.5 pr-4">Kecamatan</th>
+                  <th className="px-3 py-2.5">Keluarga</th>
+                  <th className="px-3 py-2.5">Pengguna Unik</th>
+                  <th className="px-3 py-2.5 text-status-sos">SOS</th>
+                  <th className="px-3 py-2.5 text-status-warn">Belum Konfirmasi</th>
+                  <th className="px-3 py-2.5 text-status-safe">Aman</th>
+                  <th className="px-3 py-2.5 text-status-stale">GPS Basi/Kosong</th>
+                  <th className="py-2.5 pl-3 text-right">Fokus Wilayah</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {kecamatanRows.map((row) => (
+                  <tr key={row.kecamatanId} className="hover:bg-canvas">
+                    <td className="py-3 pr-4">
+                      <p className="font-semibold text-navy">{row.kecamatanName}</p>
+                      <p className="text-xs text-muted">{row.kabupatenName}</p>
+                    </td>
+                    <td className="px-3 py-3 font-mono tabular-nums">{row.familyCount}</td>
+                    <td className="px-3 py-3 font-mono tabular-nums">{row.userCount}</td>
+                    <td className="px-3 py-3 font-mono font-bold tabular-nums text-status-sos">
+                      {row.sosCount}
+                    </td>
+                    <td className="px-3 py-3 font-mono font-semibold tabular-nums text-status-warn">
+                      {row.unconfirmedCount}
+                    </td>
+                    <td className="px-3 py-3 font-mono font-semibold tabular-nums text-status-safe">
+                      {row.safeCount}
+                    </td>
+                    <td className="px-3 py-3 font-mono tabular-nums text-status-stale">
+                      {row.staleCount}
+                    </td>
+                    <td className="py-3 pl-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectKecamatan(row.kabupatenId, row.kecamatanId)
+                        }
+                        className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-navy hover:border-primary-strong hover:text-primary-strong"
+                      >
+                        Pilih Kecamatan
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </section>
 
@@ -175,7 +181,7 @@ export function DashboardTables({
               </thead>
               <tbody className="divide-y divide-border">
                 {priorityFamilies.map((entry) => (
-                  <tr key={entry.circle.id} className="hover:bg-canvas/70">
+                  <tr key={entry.circle.id} className="hover:bg-canvas">
                     <td className="py-3 pr-4">
                       <p className="font-semibold text-navy">{entry.circle.name}</p>
                       <p className="font-mono text-xs text-muted">

@@ -65,7 +65,7 @@ export function MyLocationDistancesCard({
                   <button
                     type="button"
                     onClick={() => onSelectVolcano(nearestVolcano.volcano.code)}
-                    className="min-h-9 rounded border border-border bg-canvas px-2 text-[11px] font-semibold text-navy hover:border-primary-strong"
+                    className="min-h-11 rounded border border-border bg-canvas px-3 text-[11px] font-semibold text-navy hover:border-primary-strong"
                   >
                     Detail VAR/VEN (
                     {getVolcanoStatusShort(nearestVolcano.volcano.statusLevel)})

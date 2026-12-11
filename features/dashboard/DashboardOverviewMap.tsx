@@ -3,11 +3,9 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
+import { useConsole } from "@/features/console/ConsoleContext";
 import { OverviewMapLayerSummary } from "@/features/dashboard/OverviewMapLayerSummary";
-import { MyLocationPanel } from "@/features/monitoring/MyLocationPanel";
 import type { useMagmaData } from "@/features/monitoring/hooks/useMagmaData";
-import type { useMyLocationCheck } from "@/features/monitoring/hooks/useMyLocationCheck";
-import { SIMULATED_FAMILY_CIRCLES } from "@/lib/data/simulationDataset";
 import {
   calculateMemberHazardDistances,
   formatDistanceKm,
@@ -47,7 +45,6 @@ interface DashboardOverviewMapProps {
   magmaUnavailable: boolean;
   onResetFilter: () => void;
   magma: ReturnType<typeof useMagmaData>;
-  locationCheck: ReturnType<typeof useMyLocationCheck>;
 }
 
 export function DashboardOverviewMap({
@@ -57,17 +54,18 @@ export function DashboardOverviewMap({
   magmaUnavailable,
   onResetFilter,
   magma,
-  locationCheck,
 }: DashboardOverviewMapProps) {
-  const [showSimulatedCitizens, setShowSimulatedCitizens] = useState(false);
+  const { scopedFamilies } = useConsole();
+
+  const [showMemberLayer, setShowMemberLayer] = useState(true);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [selectedHazardId, setSelectedHazardId] = useState<string | null>(null);
   const [wmsStatus, setWmsStatus] = useState<WmsLayerLoadState>("idle");
   const [wmsCheckedAt, setWmsCheckedAt] = useState<string | null>(null);
   const [basemapError, setBasemapError] = useState(false);
 
-  const handleToggleSimulatedCitizens = useCallback((checked: boolean) => {
-    setShowSimulatedCitizens(checked);
+  const handleToggleMemberLayer = useCallback((checked: boolean) => {
+    setShowMemberLayer(checked);
     if (!checked) {
       setSelectedMemberId(null);
     }
@@ -86,21 +84,20 @@ export function DashboardOverviewMap({
 
   const distances = useMemo(
     () =>
-      showSimulatedCitizens
+      showMemberLayer
         ? calculateMemberHazardDistances(members, hazards, {
             selectedHazardId: selectedHazard?.id ?? null,
-            magmaUnavailable,
+            magmaUnavailable: false,
             selectionCenter: filter.useRadiusFilter
               ? { lat: filter.radiusCenterLat, lng: filter.radiusCenterLng }
               : null,
           })
         : [],
     [
-      showSimulatedCitizens,
+      showMemberLayer,
       members,
       hazards,
       selectedHazard?.id,
-      magmaUnavailable,
       filter.useRadiusFilter,
       filter.radiusCenterLat,
       filter.radiusCenterLng,
@@ -108,22 +105,22 @@ export function DashboardOverviewMap({
   );
 
   const selectedMember = useMemo(() => {
-    if (!showSimulatedCitizens) return null;
-    return members.find((m) => m.id === selectedMemberId) ?? members[0] ?? null;
-  }, [showSimulatedCitizens, members, selectedMemberId]);
+    if (!showMemberLayer || !selectedMemberId) return null;
+    return members.find((m) => m.id === selectedMemberId) ?? null;
+  }, [showMemberLayer, members, selectedMemberId]);
 
   const selectedDistance = selectedMember
     ? (distances.find((d) => d.memberId === selectedMember.id) ?? null)
     : null;
 
   const parentFamily = selectedMember
-    ? (SIMULATED_FAMILY_CIRCLES.find((c) =>
-        c.memberIds.includes(selectedMember.id)
-      ) ?? null)
+    ? (scopedFamilies.find((entry) =>
+        entry.circle.memberIds.includes(selectedMember.id)
+      )?.circle ?? null)
     : null;
 
   const distanceLine = useMemo(() => {
-    if (!showSimulatedCitizens || magmaUnavailable || !selectedMember || !selectedDistance) {
+    if (!showMemberLayer || !selectedMember || !selectedDistance) {
       return null;
     }
     if (!selectedDistance.hasCoordinates || selectedDistance.distanceToTargetKm === null) {
@@ -142,16 +139,14 @@ export function DashboardOverviewMap({
     ) {
       return null;
     }
-    const isSim =
-      selectedDistance.isSimulatedGps || selectedDistance.isSimulatedHazard;
     return {
       fromLat: selectedMember.location.latitude as number,
       fromLng: selectedMember.location.longitude as number,
       toLat: targetHazard.latitude,
       toLng: targetHazard.longitude,
-      label: `${formatDistanceKm(selectedDistance.distanceToTargetKm)}${isSim ? " (SIMULASI)" : ""}`,
+      label: formatDistanceKm(selectedDistance.distanceToTargetKm),
     };
-  }, [showSimulatedCitizens, magmaUnavailable, selectedMember, selectedDistance, hazards]);
+  }, [showMemberLayer, selectedMember, selectedDistance, hazards]);
 
   const selectedVolcano = useMemo(
     () =>
@@ -171,7 +166,7 @@ export function DashboardOverviewMap({
 
   return (
     <section
-      aria-label="Ringkasan peta MAGMA Indonesia dan cek lokasi"
+      aria-label="Ringkasan peta MAGMA Indonesia dan lokasi warga"
       className="rounded-lg border border-border bg-surface p-5"
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -180,7 +175,7 @@ export function DashboardOverviewMap({
             Ringkasan Peta MAGMA Indonesia &amp; VSI WMS
           </h2>
           <p className="mt-1 text-xs text-muted">
-            Basemap CARTO Positron dengan data gunung api &amp; gempabumi MAGMA Open API v2, layer langsung VSI WMS, serta cek paparan lokasi.
+            Basemap CARTO Positron dengan data gunung api &amp; gempabumi MAGMA Open API v2, layer VSI WMS, dan marker GPS warga sesuai filter wilayah.
           </p>
         </div>
 
@@ -188,13 +183,11 @@ export function DashboardOverviewMap({
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-canvas px-3 py-2 text-xs font-semibold text-navy hover:border-navy">
             <input
               type="checkbox"
-              role="switch"
-              aria-checked={showSimulatedCitizens}
-              checked={showSimulatedCitizens}
-              onChange={(e) => handleToggleSimulatedCitizens(e.target.checked)}
+              checked={showMemberLayer}
+              onChange={(e) => handleToggleMemberLayer(e.target.checked)}
               className="h-4 w-4 accent-primary-strong"
             />
-            <span>Tampilkan Contoh Warga (Simulasi)</span>
+            <span>Marker GPS Warga</span>
           </label>
 
           <Link
@@ -206,13 +199,13 @@ export function DashboardOverviewMap({
         </div>
       </div>
 
-      {!magmaUnavailable && wmsStatus === "unavailable" ? (
+      {wmsStatus === "unavailable" ? (
         <div
           role="status"
           className="mt-3 rounded-lg border border-status-warn/35 bg-status-warn-soft px-3.5 py-2.5 text-xs text-status-warn"
         >
-          <span className="font-bold">Layer WMS VSI tidak tersedia saat ini</span>{" "}
-          — ketiadaan layer bukan bukti wilayah aman. Data titik MAGMA dan cek lokasi tetap berjalan.
+          <span className="font-bold">Layer WMS VSI tidak tersedia saat ini:</span>{" "}
+          ketiadaan layer bukan bukti wilayah aman. Data titik MAGMA dan monitoring warga tetap berjalan.
         </div>
       ) : null}
 
@@ -221,17 +214,17 @@ export function DashboardOverviewMap({
           role="status"
           className="mt-3 rounded-lg border border-status-stale/30 bg-status-stale-soft px-3.5 py-2 text-xs text-status-stale"
         >
-          Tile basemap CARTO sedang offline. Data titik MAGMA dan cek koordinat tetap aktif.
+          Tile basemap CARTO sedang offline. Data titik MAGMA dan marker warga tetap aktif.
         </div>
       ) : null}
 
-      {showSimulatedCitizens && members.length === 0 ? (
+      {showMemberLayer && members.length === 0 ? (
         <div
           role="status"
           className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-xs"
         >
           <span className="font-medium text-navy">
-            Tidak ada marker GPS warga (simulasi) pada filter ini. Layer VSI WMS dan titik gunung api tetap ditampilkan.
+            Tidak ada marker GPS warga pada filter ini. Layer VSI WMS dan titik gunung api tetap ditampilkan.
           </span>
           <button
             type="button"
@@ -250,16 +243,14 @@ export function DashboardOverviewMap({
           filter={filter}
           magmaUnavailable={magmaUnavailable}
           showHazardLayer={true}
-          showMemberLayer={showSimulatedCitizens}
-          enabledWmsLayers={magmaUnavailable ? [] : OVERVIEW_WMS_LAYERS}
+          showMemberLayer={showMemberLayer}
+          enabledWmsLayers={OVERVIEW_WMS_LAYERS}
           selectedMemberId={selectedMember?.id ?? null}
           selectedHazardId={selectedHazard?.id ?? null}
           volcanoes={magma.volcanoes}
           earthquakes={magma.earthquakes}
           selectedVolcanoCode={magma.selectedVolcanoCode}
           selectedEarthquakeId={magma.selectedEarthquakeId}
-          checkedLocation={locationCheck.checkedLocation}
-          showSimulatedCitizens={showSimulatedCitizens}
           distanceLine={distanceLine}
           heightClassName="h-80"
           compact={true}
@@ -268,16 +259,17 @@ export function DashboardOverviewMap({
           onSelectMember={setSelectedMemberId}
           onSelectHazard={setSelectedHazardId}
           onSelectVolcano={(code) => {
+            magma.setSelectedEarthquakeId(null);
             void magma.loadVolcanoDetail(code);
           }}
-          onSelectEarthquake={(id) => magma.setSelectedEarthquakeId(id)}
-          onMapClick={(lat, lng) => {
-            void locationCheck.checkCoordinates(lat, lng);
+          onSelectEarthquake={(id) => {
+            magma.setSelectedVolcanoCode(null);
+            magma.setSelectedEarthquakeId(id);
           }}
         />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4">
         <OverviewMapLayerSummary
           magmaUnavailable={magmaUnavailable}
           wmsStatus={wmsStatus}
@@ -289,30 +281,9 @@ export function DashboardOverviewMap({
           selectedEarthquake={selectedEarthquake}
           volcanoDetail={magma.volcanoDetail}
           volcanoDetailLoading={magma.volcanoDetailLoading}
-          showSimulatedCitizens={showSimulatedCitizens}
           selectedMember={selectedMember}
           selectedDistance={selectedDistance}
           parentFamily={parentFamily}
-        />
-
-        <MyLocationPanel
-          checkedLocation={locationCheck.checkedLocation}
-          exposure={locationCheck.exposure}
-          statusMeta={locationCheck.statusMeta}
-          isChecking={locationCheck.isChecking}
-          isLocating={locationCheck.isLocating}
-          outOfBoundsError={locationCheck.outOfBoundsError}
-          geolocationError={locationCheck.geolocationError}
-          volcanoes={magma.volcanoes}
-          earthquakes={magma.earthquakes}
-          magmaLoading={magma.isLoading}
-          volcanoFeedStatus={magma.metaMap.volcanoes.sourceStatus}
-          earthquakeFeedStatus={magma.metaMap.earthquakes.sourceStatus}
-          onRequestGeolocation={locationCheck.requestBrowserGeolocation}
-          onClear={locationCheck.clearLocationCheck}
-          onSelectVolcano={(code) => {
-            void magma.loadVolcanoDetail(code);
-          }}
         />
       </div>
     </section>

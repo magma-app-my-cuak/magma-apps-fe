@@ -56,7 +56,7 @@ export interface MagmaCombinedStatus {
   isDegraded: boolean;
 }
 
-export function useMagmaData() {
+export function useMagmaData(refreshTick?: number) {
   const [volcanoes, setVolcanoes] = useState<MagmaVolcanoItem[]>([]);
   const [statusDate, setStatusDate] = useState<MagmaStatusDateSummary | null>(null);
   const [gunungApiDashboard, setGunungApiDashboard] =
@@ -95,6 +95,7 @@ export function useMagmaData() {
   const lastDetailClickRef = useRef<{ code: string; at: number } | null>(null);
   const volcanoDetailRef = useRef<MagmaVolcanoDetail | null>(null);
   const volcanoDetailMetaRef = useRef<DatasetStatusMeta | null>(null);
+  const lastHandledTickRef = useRef<number | undefined>(refreshTick);
 
   const loadAllFeeds = useCallback(async (signal: AbortSignal) => {
     try {
@@ -168,6 +169,19 @@ export function useMagmaData() {
     setIsRefreshing(true);
     void loadAllFeeds(controller.signal);
   }, [loadAllFeeds]);
+
+  useEffect(() => {
+    if (refreshTick === undefined || refreshTick === lastHandledTickRef.current) {
+      return;
+    }
+    lastHandledTickRef.current = refreshTick;
+    const timer = window.setTimeout(() => {
+      refresh();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [refreshTick, refresh]);
 
   const loadVolcanoDetail = useCallback(
     async (code: string, options?: { force?: boolean }) => {

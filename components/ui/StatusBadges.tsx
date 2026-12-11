@@ -1,5 +1,8 @@
 import {
+  BroadcastWaveIcon,
+  CheckMarkIcon,
   HistoryClockIcon,
+  RadarMapIcon,
   ShieldCheckIcon,
   SosBeaconIcon,
   UnconfirmedQuestionIcon,
@@ -80,6 +83,7 @@ export function GeoRiskBadge({ risk }: { risk: GeoRiskStatus }) {
   if (risk === "outside_mapped_zone") {
     return (
       <span className="inline-flex items-center gap-1 rounded-md border border-border bg-canvas px-2 py-0.5 text-xs font-medium text-ink">
+        <RadarMapIcon className="h-3 w-3 shrink-0" />
         <span>Di Luar Zona Terpetakan</span>
       </span>
     );
@@ -87,6 +91,7 @@ export function GeoRiskBadge({ risk }: { risk: GeoRiskStatus }) {
 
   return (
     <span className="inline-flex items-center gap-1 rounded-md border border-status-stale/25 bg-status-stale-soft px-2 py-0.5 text-xs font-medium text-status-stale">
+      <UnconfirmedQuestionIcon className="h-3 w-3 shrink-0" />
       <span>Paparan Belum Diketahui</span>
     </span>
   );
@@ -129,36 +134,43 @@ export function MagmaLevelBadge({ level }: { level: MagmaAlertLevel }) {
 export function SmsDeliveryBadge({ state }: { state: SmsDeliveryState }) {
   const map: Record<
     SmsDeliveryState,
-    { label: string; className: string }
+    { label: string; className: string; icon: typeof CheckMarkIcon }
   > = {
     delivered: {
       label: "Delivered (Bukti Tersedia)",
       className: "border-status-safe/25 bg-status-safe-soft text-status-safe",
+      icon: CheckMarkIcon,
     },
     sent: {
       label: "Sent (Dikirim Gateway)",
       className: "border-primary-strong/25 bg-primary-soft text-primary-strong",
+      icon: BroadcastWaveIcon,
     },
     accepted: {
       label: "Queued / Accepted",
       className: "border-status-warn/25 bg-status-warn-soft text-status-warn",
+      icon: HistoryClockIcon,
     },
     failed: {
       label: "Failed (Gagal)",
       className: "border-status-sos/25 bg-status-sos-soft text-status-sos",
+      icon: SosBeaconIcon,
     },
     unknown: {
       label: "Unknown",
       className: "border-status-stale/25 bg-status-stale-soft text-status-stale",
+      icon: UnconfirmedQuestionIcon,
     },
   };
 
   const entry = map[state];
+  const Icon = entry.icon;
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${entry.className}`}
+      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ${entry.className}`}
     >
-      {entry.label}
+      <Icon className="h-3 w-3 shrink-0" />
+      <span>{entry.label}</span>
     </span>
   );
 }

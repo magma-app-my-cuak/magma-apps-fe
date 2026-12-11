@@ -16,14 +16,14 @@ import type {
   MagmaHazardRecord,
   WmsLayerLoadState,
 } from "@/types/cuak";
+import type { MagmaEarthquakeItem } from "@/types/magma";
 
 interface HazardInspectorPanelProps {
-  showSimulatedCitizens: boolean;
   selectedMember: FamilyMemberRecord | null;
+  selectedEarthquake: MagmaEarthquakeItem | null;
   selectedHazard: MagmaHazardRecord | null;
   scopedHazards: MagmaHazardRecord[];
   parentFamily: FamilyCircleRecord | null;
-  magmaUnavailable: boolean;
   showHazardLayer: boolean;
   showMemberLayer: boolean;
   memberCount: number;
@@ -38,44 +38,32 @@ interface HazardInspectorPanelProps {
   onToggleHazardLayer: (checked: boolean) => void;
   onToggleMemberLayer: (checked: boolean) => void;
   onSelectHazard: (hazardId: string) => void;
+  onClearEarthquake?: () => void;
 }
 
-function getWmsStatusMeta(
-  enabled: boolean,
-  magmaUnavailable: boolean,
-  status: WmsLayerLoadState | undefined
-): { label: string; className: string } {
-  if (magmaUnavailable || !enabled) {
-    return {
-      label: magmaUnavailable ? "Dimatikan (Uji Gangguan)" : "Nonaktif",
-      className: "border-status-stale/25 bg-status-stale-soft text-status-stale",
-    };
+function getSafeHttpsUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
   }
-  if (status === "ready") {
-    return {
-      label: "Aktif",
-      className: "border-status-safe/25 bg-status-safe-soft text-status-safe",
-    };
-  }
-  if (status === "unavailable") {
-    return {
-      label: "Tidak Tersedia",
-      className: "border-status-warn/35 bg-status-warn-soft text-status-warn",
-    };
-  }
-  return {
-    label: "Memuat",
-    className: "border-primary-strong/25 bg-primary-soft text-primary-strong",
-  };
+}
+
+function getWmsStatusMeta(enabled: boolean, status: WmsLayerLoadState | undefined): { label: string; className: string } {
+  if (!enabled) return { label: "Nonaktif", className: "border-status-stale/25 bg-status-stale-soft text-status-stale" };
+  if (status === "ready") return { label: "Aktif", className: "border-status-safe/25 bg-status-safe-soft text-status-safe" };
+  if (status === "unavailable") return { label: "Tidak Tersedia", className: "border-status-warn/35 bg-status-warn-soft text-status-warn" };
+  return { label: "Memuat", className: "border-primary-strong/25 bg-primary-soft text-primary-strong" };
 }
 
 export function HazardInspectorPanel({
-  showSimulatedCitizens,
   selectedMember,
+  selectedEarthquake,
   selectedHazard,
   scopedHazards,
   parentFamily,
-  magmaUnavailable,
   showHazardLayer,
   showMemberLayer,
   memberCount,
@@ -90,23 +78,25 @@ export function HazardInspectorPanel({
   onToggleHazardLayer,
   onToggleMemberLayer,
   onSelectHazard,
+  onClearEarthquake,
 }: HazardInspectorPanelProps) {
+  const eqShareUrl = getSafeHttpsUrl(selectedEarthquake?.shareUrl);
+
   return (
     <div className="space-y-4">
-      {/* 1. Layer Controls */}
       <section className="rounded-lg border border-border bg-surface p-4">
         <h2 className="text-sm font-bold text-navy">
           Kontrol Layer Peta &amp; WMS VSI
         </h2>
         <p className="mt-1 text-xs text-muted">
-          Aktifkan layer WMS geohazard VSI ESDM dan titik pemantauan MAGMA Indonesia.
+          Aktifkan layer WMS geohazard VSI ESDM, titik resmi MAGMA Indonesia, dan marker warga.
         </p>
 
         <div className="mt-3 space-y-2.5">
           {VSI_WMS_CATALOG.map((spec) => {
             const isEnabled = enabledWmsLayers.includes(spec.qualifiedName);
             const status = wmsStatusMap[spec.qualifiedName];
-            const badge = getWmsStatusMeta(isEnabled, magmaUnavailable, status);
+            const badge = getWmsStatusMeta(isEnabled, status);
 
             return (
               <div
@@ -114,13 +104,12 @@ export function HazardInspectorPanel({
                 className="rounded-lg border border-border bg-canvas/50 p-2.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs font-semibold text-navy">
+                  <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-navy">
                     <input
                       type="checkbox"
                       checked={isEnabled}
-                      disabled={magmaUnavailable}
                       onChange={() => onToggleWmsLayer(spec.qualifiedName)}
-                      className="h-4 w-4 accent-primary-strong disabled:opacity-50"
+                      className="h-4 w-4 accent-primary-strong"
                     />
                     <span>VSI WMS: {spec.label}</span>
                   </label>
@@ -131,7 +120,7 @@ export function HazardInspectorPanel({
                   </span>
                 </div>
 
-                {isEnabled && !magmaUnavailable && status === "unavailable" ? (
+                {isEnabled && status === "unavailable" ? (
                   <button
                     type="button"
                     onClick={() => onRetryWmsLayer(spec.qualifiedName)}
@@ -154,21 +143,125 @@ export function HazardInspectorPanel({
             <span>Titik Gunung Api &amp; Gempa MAGMA</span>
           </label>
 
-          {showSimulatedCitizens ? (
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border bg-canvas/50 px-3 text-xs font-semibold text-navy">
-              <input
-                type="checkbox"
-                checked={showMemberLayer}
-                onChange={(e) => onToggleMemberLayer(e.target.checked)}
-                className="h-4 w-4 accent-primary-strong"
-              />
-              <span>Marker GPS Warga Simulasi ({memberCount})</span>
-            </label>
-          ) : null}
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border bg-canvas/50 px-3 text-xs font-semibold text-navy">
+            <input
+              type="checkbox"
+              checked={showMemberLayer}
+              onChange={(e) => onToggleMemberLayer(e.target.checked)}
+              className="h-4 w-4 accent-primary-strong"
+            />
+            <span>Marker GPS Warga ({memberCount})</span>
+          </label>
         </div>
       </section>
 
-      {/* 2. Official Source & Attribution */}
+      {selectedEarthquake ? (
+        <section
+          aria-label="Detail gempabumi MAGMA terpilih"
+          className="rounded-lg border border-border bg-surface p-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-navy">
+                Detail Gempabumi MAGMA
+              </h2>
+              <p className="mt-0.5 font-mono text-xs font-bold text-primary-strong">
+                M{selectedEarthquake.magnitude.toFixed(1)} | Kedalaman{" "}
+                {selectedEarthquake.depthKm} km
+              </p>
+            </div>
+            {onClearEarthquake ? (
+              <button
+                type="button"
+                onClick={onClearEarthquake}
+                className="min-h-11 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-navy"
+              >
+                Tutup
+              </button>
+            ) : null}
+          </div>
+
+          <div className="mt-2.5 space-y-2 text-xs">
+            <span
+              className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                selectedEarthquake.tsunamiPotential
+                  ? "border-status-sos/30 bg-status-sos-soft text-status-sos"
+                  : "border-status-safe/30 bg-status-safe-soft text-status-safe"
+              }`}
+            >
+              {selectedEarthquake.tsunamiPotential ? "Berpotensi Tsunami" : "Tidak Berpotensi Tsunami"}
+            </span>
+            <p className="font-semibold text-navy">{selectedEarthquake.locationLabel || selectedEarthquake.title}</p>
+            <p className="font-mono text-[11px] text-muted">
+              Waktu: {selectedEarthquake.localDatetime} {selectedEarthquake.timeZone}
+              {selectedEarthquake.intensityMmi ? ` | ${selectedEarthquake.intensityMmi}` : ""}
+            </p>
+            {selectedEarthquake.nearestCity ? <p className="text-ink">Kota terdekat: {selectedEarthquake.nearestCity}</p> : null}
+            {selectedEarthquake.descriptionText ? <p className="leading-relaxed text-ink">{selectedEarthquake.descriptionText}</p> : null}
+            {selectedEarthquake.recommendationText ? (
+              <div className="rounded-lg border border-primary-strong/20 bg-primary-soft/60 p-2.5">
+                <p className="font-semibold text-primary-strong">Rekomendasi Resmi</p>
+                <p className="mt-0.5 leading-relaxed text-ink">{selectedEarthquake.recommendationText}</p>
+              </div>
+            ) : null}
+            {eqShareUrl ? (
+              <a
+                href={eqShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center font-semibold text-primary-strong underline hover:text-navy"
+              >
+                Buka Laporan Gempa Resmi di MAGMA Indonesia
+              </a>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="rounded-lg border border-border bg-surface p-4">
+        <h2 className="text-sm font-bold text-navy">Detail Marker Warga Terpilih</h2>
+        {selectedMember ? (
+          <div className="mt-3 space-y-2.5 text-sm">
+            <p className="font-semibold text-navy">{selectedMember.displayName}</p>
+            <div className="flex flex-wrap gap-1.5">
+              <SafetyStatusBadge status={selectedMember.safetyStatus} />
+              <FreshnessBadge freshness={selectedMember.location.freshness} />
+              <GeoRiskBadge risk={selectedMember.geoRisk} />
+            </div>
+            <p className="text-xs text-ink">
+              {selectedMember.location.locationLabel}
+            </p>
+            <p className="font-mono text-xs text-muted">
+              GPS:{" "}
+              {selectedMember.location.latitude !== null &&
+              selectedMember.location.longitude !== null
+                ? `${selectedMember.location.latitude.toFixed(4)}, ${selectedMember.location.longitude.toFixed(4)} (±${selectedMember.location.accuracyMeters ?? "?"}m)`
+                : "Tidak tersedia"}
+            </p>
+            <p className="font-mono text-xs text-muted">
+              Update GPS: {formatTimeWib(selectedMember.location.recordedAt)}
+            </p>
+            {selectedMember.checkInNote ? (
+              <p className="rounded-lg border border-border bg-canvas p-2.5 text-xs text-ink">
+                Catatan check-in: {selectedMember.checkInNote}
+              </p>
+            ) : null}
+            {parentFamily ? (
+              <Link
+                href={`/families/${parentFamily.id}`}
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-primary-strong hover:text-primary-strong"
+              >
+                Buka Detail {parentFamily.name}
+              </Link>
+            ) : null}
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-muted">
+            Klik salah satu marker warga di peta atau pilih dari daftar jarak untuk memeriksa detail keselamatan dan tautan keluarganya.
+          </p>
+        )}
+      </section>
+
       <section className="rounded-lg border border-border bg-surface p-4">
         <h2 className="text-sm font-bold text-navy">
           Sumber &amp; Atribusi Data Resmi
@@ -198,7 +291,7 @@ export function HazardInspectorPanel({
           {VSI_WMS_CATALOG.map((spec) => {
             const isEnabled = enabledWmsLayers.includes(spec.qualifiedName);
             const status = wmsStatusMap[spec.qualifiedName];
-            const badge = getWmsStatusMeta(isEnabled, magmaUnavailable, status);
+            const badge = getWmsStatusMeta(isEnabled, status);
 
             return (
               <div
@@ -226,117 +319,53 @@ export function HazardInspectorPanel({
             );
           })}
 
-          {showSimulatedCitizens ? (
+          {volcanoCount === 0 && selectedHazard ? (
             <div className="rounded-lg border border-border bg-canvas p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="font-bold text-navy">
-                  Zona Rekomendasi Wilayah (Simulasi)
+                  Referensi Jarak Lokal (Fallback)
                 </span>
-                <span className="rounded bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-obsidian">
-                  SIMULASI
+                <span className="rounded border border-status-stale/30 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-status-stale">
+                  Non-Resmi
                 </span>
               </div>
+              <p className="mt-1 text-[11px] text-muted">
+                Ditampilkan sementara karena titik gunung api MAGMA belum termuat. Bukan zona bahaya resmi MAGMA.
+              </p>
 
-              {magmaUnavailable ? (
-                <p className="mt-2 font-medium text-status-warn">
-                  Layer simulasi dinonaktifkan pada skenario uji gangguan.
-                </p>
-              ) : selectedHazard ? (
-                <div className="mt-2 space-y-2">
-                  {scopedHazards.length > 1 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {scopedHazards.map((h) => (
-                        <button
-                          key={h.id}
-                          type="button"
-                          onClick={() => onSelectHazard(h.id)}
-                          className={`min-h-9 rounded-md border px-2 py-1 text-[11px] font-semibold ${
-                            h.id === selectedHazard.id
-                              ? "border-navy bg-navy text-white"
-                              : "border-border bg-surface text-navy hover:border-navy"
-                          }`}
-                        >
-                          {h.title.split(" (")[0]}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                  <MagmaLevelBadge level={selectedHazard.alertLevel} />
-                  <p className="text-sm font-semibold text-navy">
-                    {selectedHazard.title}
-                  </p>
-                  <p className="text-xs text-ink">{selectedHazard.summary}</p>
-                  <p className="font-mono text-[11px] text-muted">
-                    Sumber: {selectedHazard.sourceLabel}
-                  </p>
+              {scopedHazards.length > 1 ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {scopedHazards.map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => onSelectHazard(h.id)}
+                      className={`min-h-11 rounded-md border px-3 py-1 text-[11px] font-semibold ${
+                        h.id === selectedHazard.id
+                          ? "border-navy bg-navy text-white"
+                          : "border-border bg-surface text-navy hover:border-navy"
+                      }`}
+                    >
+                      {h.title.split(" (")[0]}
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <p className="mt-2 text-muted">
-                  Tidak ada data simulasi untuk wilayah yang dipilih.
+              ) : null}
+
+              <div className="mt-2 space-y-1.5">
+                <MagmaLevelBadge level={selectedHazard.alertLevel} />
+                <p className="text-sm font-semibold text-navy">
+                  {selectedHazard.title}
                 </p>
-              )}
+                <p className="text-xs text-ink">{selectedHazard.summary}</p>
+                <p className="font-mono text-[11px] text-muted">
+                  Sumber: {selectedHazard.sourceLabel}
+                </p>
+              </div>
             </div>
           ) : null}
         </div>
       </section>
-
-      {/* 3. Selected Simulated Citizen Detail (Only when simulation toggle is ON) */}
-      {showSimulatedCitizens ? (
-        <section className="rounded-lg border border-border bg-surface p-4">
-          <h2 className="text-sm font-bold text-navy">
-            Detail Marker Warga Terpilih (Simulasi)
-          </h2>
-          {selectedMember ? (
-            <div className="mt-3 space-y-2.5 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-semibold text-navy">
-                  {selectedMember.displayName}
-                </p>
-                {selectedMember.isSimulated ? (
-                  <span className="rounded bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-obsidian">
-                    SIMULASI
-                  </span>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <SafetyStatusBadge status={selectedMember.safetyStatus} />
-                <FreshnessBadge freshness={selectedMember.location.freshness} />
-                <GeoRiskBadge risk={selectedMember.geoRisk} />
-              </div>
-              <p className="text-xs text-ink">
-                {selectedMember.location.locationLabel}
-              </p>
-              <p className="font-mono text-xs text-muted">
-                GPS:{" "}
-                {selectedMember.location.latitude !== null &&
-                selectedMember.location.longitude !== null
-                  ? `${selectedMember.location.latitude.toFixed(4)}, ${selectedMember.location.longitude.toFixed(4)} (±${selectedMember.location.accuracyMeters ?? "?"}m)`
-                  : "Tidak tersedia"}
-              </p>
-              <p className="font-mono text-xs text-muted">
-                Update GPS: {formatTimeWib(selectedMember.location.recordedAt)}
-              </p>
-              {selectedMember.checkInNote ? (
-                <p className="rounded-lg border border-border bg-canvas p-2.5 text-xs text-ink">
-                  Catatan check-in: {selectedMember.checkInNote}
-                </p>
-              ) : null}
-              {parentFamily ? (
-                <Link
-                  href={`/families/${parentFamily.id}`}
-                  className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-primary-strong hover:text-primary-strong"
-                >
-                  Buka Detail {parentFamily.name}
-                </Link>
-              ) : null}
-            </div>
-          ) : (
-            <p className="mt-2 text-xs text-muted">
-              Klik salah satu marker warga simulasi di peta untuk memeriksa detailnya.
-            </p>
-          )}
-        </section>
-      ) : null}
     </div>
   );
 }

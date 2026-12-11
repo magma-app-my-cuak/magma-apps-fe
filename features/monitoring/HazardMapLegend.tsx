@@ -8,17 +8,17 @@ const MAGMA_VOLCANO_LEGEND = [
 ] as const;
 
 const CITIZEN_LEGEND = [
-  { glyph: "!", label: "SOS Aktif (Simulasi)", bg: "bg-status-sos", text: "text-status-sos" },
-  { glyph: "?", label: "Belum Konfirmasi (Simulasi)", bg: "bg-status-warn", text: "text-status-warn" },
-  { glyph: "A", label: "Aman (Simulasi)", bg: "bg-status-safe", text: "text-status-safe" },
+  { glyph: "!", label: "SOS Aktif", bg: "bg-status-sos", text: "text-status-sos" },
+  { glyph: "?", label: "Belum Konfirmasi", bg: "bg-status-warn", text: "text-status-warn" },
+  { glyph: "A", label: "Aman Terkonfirmasi", bg: "bg-status-safe", text: "text-status-safe" },
 ] as const;
 
 export function HazardMapLegend({
-  showSimulatedCitizens,
   compact,
+  showLocalFallbackLegend = false,
 }: {
-  showSimulatedCitizens: boolean;
   compact: boolean;
+  showLocalFallbackLegend?: boolean;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-surface px-4 py-2.5 text-xs text-ink">
@@ -43,41 +43,45 @@ export function HazardMapLegend({
       </span>
       <span className="inline-flex items-center gap-1.5 font-semibold text-navy">
         <span className="inline-block h-3 w-3 rounded-full border-2 border-navy bg-primary-soft" />
-        <span>Titik Cek Lokasi</span>
+        <span>Titik Inspeksi Peta</span>
       </span>
 
-      {showSimulatedCitizens ? (
-        <>
-          {CITIZEN_LEGEND.map((item) => (
-            <span
-              key={item.label}
-              className={`inline-flex items-center gap-1.5 font-semibold ${item.text}`}
-            >
-              <span
-                className={`inline-flex h-4 w-4 items-center justify-center rounded-full ${item.bg} text-[10px] font-bold text-white`}
-              >
-                {item.glyph}
-              </span>
-              <span>{item.label}</span>
-            </span>
-          ))}
-          <span className="inline-flex items-center gap-1.5 font-medium text-status-stale">
-            <span className="inline-block h-4 w-4 rounded-full border-2 border-dashed border-status-stale" />
-            <span>GPS Basi (&gt;30m)</span>
+      {CITIZEN_LEGEND.map((item) => (
+        <span
+          key={item.label}
+          className={`inline-flex items-center gap-1.5 font-semibold ${item.text}`}
+        >
+          <span
+            className={`inline-flex h-4 w-4 items-center justify-center rounded-full ${item.bg} text-[10px] font-bold text-white`}
+          >
+            {item.glyph}
           </span>
-          {!compact ? (
-            <>
-              <span className="inline-flex items-center gap-1.5 font-medium text-primary-strong">
-                <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-primary-strong bg-primary-soft" />
-                <span>Zona Rekomendasi (Simulasi)</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-medium text-navy">
-                <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-navy" />
-                <span>Area Seleksi Operator</span>
-              </span>
-            </>
-          ) : null}
-        </>
+          <span>{item.label}</span>
+        </span>
+      ))}
+      <span className="inline-flex items-center gap-1.5 font-medium text-navy">
+        <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border-2 border-primary-strong bg-navy text-[9px] font-bold text-white">
+          K
+        </span>
+        <span>Klaster Wilayah (Z&le;8)</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5 font-medium text-status-stale">
+        <span className="inline-block h-4 w-4 rounded-full border-2 border-dashed border-status-stale" />
+        <span>GPS Basi (&gt;30m)</span>
+      </span>
+
+      {!compact ? (
+        <span className="inline-flex items-center gap-1.5 font-medium text-navy">
+          <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-navy" />
+          <span>Area Seleksi Operator</span>
+        </span>
+      ) : null}
+
+      {showLocalFallbackLegend ? (
+        <span className="inline-flex items-center gap-1.5 font-medium text-status-stale">
+          <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-status-stale bg-status-stale-soft" />
+          <span>Referensi Lokal (Non-Resmi)</span>
+        </span>
       ) : null}
     </div>
   );

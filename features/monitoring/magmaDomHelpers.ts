@@ -189,7 +189,10 @@ export function syncRealVolcanoGroup(
     })
       .bindTooltip(tooltipEl)
       .bindPopup(buildRealVolcanoPopup(volcano))
-      .on("click", () => onSelect(volcano.code))
+      .on("click", (event) => {
+        L.DomEvent.stopPropagation(event);
+        onSelect(volcano.code);
+      })
       .addTo(group);
   }
 }

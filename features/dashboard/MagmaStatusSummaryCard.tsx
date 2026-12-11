@@ -19,7 +19,6 @@ interface MagmaStatusSummaryCardProps {
   combinedStatus: MagmaCombinedStatus;
   isLoading: boolean;
   isRefreshing: boolean;
-  magmaUnavailable: boolean;
   onRefresh: () => void;
 }
 
@@ -52,7 +51,6 @@ export function MagmaStatusSummaryCard({
   combinedStatus,
   isLoading,
   isRefreshing,
-  magmaUnavailable,
   onRefresh,
 }: MagmaStatusSummaryCardProps) {
   const levels = [4, 3, 2, 1].map((lvl) => {
@@ -97,7 +95,7 @@ export function MagmaStatusSummaryCard({
               Status Aktivitas MAGMA Indonesia
             </h2>
             <p className="mt-0.5 text-[11px] text-muted">
-              MAGMA Open API v2 (ESDM) — Gunung Api &amp; Gempabumi Terkini
+              MAGMA Open API v2 (ESDM): Gunung Api &amp; Gempabumi Terkini
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -108,21 +106,12 @@ export function MagmaStatusSummaryCard({
               type="button"
               onClick={onRefresh}
               disabled={isRefreshing}
-              className="min-h-9 rounded-lg border border-border bg-surface px-2.5 text-[11px] font-semibold text-navy hover:border-primary-strong disabled:opacity-60"
+              className="inline-flex min-h-11 items-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-primary-strong disabled:opacity-60"
             >
-              {isRefreshing ? "..." : "Segarkan"}
+              {isRefreshing ? "Menyegarkan..." : "Segarkan"}
             </button>
           </div>
         </div>
-
-        {magmaUnavailable ? (
-          <div
-            role="alert"
-            className="mt-3 rounded-lg border border-status-warn/35 bg-status-warn-soft p-3 text-xs text-status-warn"
-          >
-            Layer peta MAGMA dimatikan pada skenario uji gangguan. Ketiadaan layer bukan bukti wilayah aman.
-          </div>
-        ) : null}
 
         {combinedStatus.isDegraded ? (
           <div
@@ -234,7 +223,7 @@ export function MagmaStatusSummaryCard({
         </span>
         <Link
           href="/monitoring"
-          className="font-semibold text-primary-strong hover:underline"
+          className="inline-flex min-h-11 items-center font-semibold text-primary-strong hover:underline"
         >
           Inspeksi Peta Lengkap
         </Link>

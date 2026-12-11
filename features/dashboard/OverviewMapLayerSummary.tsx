@@ -32,7 +32,6 @@ interface OverviewMapLayerSummaryProps {
   selectedEarthquake: MagmaEarthquakeItem | null;
   volcanoDetail: MagmaVolcanoDetail | null;
   volcanoDetailLoading: boolean;
-  showSimulatedCitizens: boolean;
   selectedMember: FamilyMemberRecord | null;
   selectedDistance: MemberHazardDistance | null;
   parentFamily: FamilyCircleRecord | null;
@@ -49,27 +48,25 @@ export function OverviewMapLayerSummary({
   selectedEarthquake,
   volcanoDetail,
   volcanoDetailLoading,
-  showSimulatedCitizens,
   selectedMember,
   selectedDistance,
   parentFamily,
 }: OverviewMapLayerSummaryProps) {
-  const wmsBadgeText = magmaUnavailable
-    ? "Dimatikan (Uji Gangguan)"
-    : wmsStatus === "ready"
+  const wmsBadgeText =
+    wmsStatus === "ready"
       ? "Aktif"
       : wmsStatus === "unavailable"
         ? "Tidak Tersedia"
         : "Memuat";
 
   return (
-    <div className="space-y-3">
+    <div className={selectedMember ? "grid gap-4 lg:grid-cols-2" : "space-y-3"}>
       <div className="rounded-lg border border-border bg-canvas p-3 text-xs">
         <p className="font-bold text-navy">Sumber &amp; Status Layer Peta</p>
         <p className="mt-1 text-ink">
           WMS:{" "}
           <span className="font-mono font-semibold">
-            Badan Geologi / VSI ESDM — pmbgi:krb_tsunami_indonesia
+            Badan Geologi / VSI ESDM (pmbgi:krb_tsunami_indonesia)
           </span>{" "}
           <span className="font-semibold text-navy">({wmsBadgeText})</span>
         </p>
@@ -123,7 +120,7 @@ export function OverviewMapLayerSummary({
               {selectedEarthquake.locationLabel || selectedEarthquake.title}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-muted">
-              {selectedEarthquake.localDatetime} {selectedEarthquake.timeZone} •{" "}
+              {selectedEarthquake.localDatetime} {selectedEarthquake.timeZone} |{" "}
               {selectedEarthquake.tsunamiPotential
                 ? "Berpotensi Tsunami"
                 : "Tidak Berpotensi Tsunami"}
@@ -131,12 +128,12 @@ export function OverviewMapLayerSummary({
           </div>
         ) : (
           <p className="mt-2 text-muted">
-            Klik titik gunung api, episenter gempa, atau sembarang lokasi di peta Indonesia untuk melihat detail paparan.
+            Klik marker warga, titik gunung api, atau episenter gempa di peta untuk melihat detailnya.
           </p>
         )}
       </div>
 
-      {showSimulatedCitizens && selectedMember ? (
+      {selectedMember ? (
         <div className="rounded-lg border border-border bg-canvas p-3 text-xs">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1.5">
@@ -144,18 +141,15 @@ export function OverviewMapLayerSummary({
                 <span className="font-bold text-navy">
                   {selectedMember.displayName}
                 </span>
-                <span className="rounded bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-obsidian">
-                  SIMULASI
-                </span>
                 <SafetyStatusBadge status={selectedMember.safetyStatus} />
                 <FreshnessBadge freshness={selectedMember.location.freshness} />
               </div>
               <p className="text-ink">
                 {magmaUnavailable
-                  ? "Jarak ke titik bahaya simulasi tidak tersedia"
+                  ? "Jarak ke titik bahaya MAGMA tidak tersedia"
                   : selectedDistance?.distanceToTargetKm !== null &&
                       selectedDistance?.distanceToTargetKm !== undefined
-                    ? `Jarak ke ${selectedDistance.targetHazardTitle?.split(" (")[0] ?? "MAGMA"}: ${formatDistanceKm(selectedDistance.distanceToTargetKm)} (SIMULASI)`
+                    ? `Jarak ke ${selectedDistance.targetHazardTitle?.split(" (")[0] ?? "MAGMA"}: ${formatDistanceKm(selectedDistance.distanceToTargetKm)}`
                     : "Tidak dapat dihitung (GPS tidak tersedia)"}
               </p>
             </div>

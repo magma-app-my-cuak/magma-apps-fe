@@ -21,17 +21,15 @@ interface MyLocationPanelProps {
   exposure: MyLocationExposureResult | null;
   statusMeta: MyLocationCheckMeta | null;
   isChecking: boolean;
-  isLocating: boolean;
   outOfBoundsError: string | null;
-  geolocationError: string | null;
   volcanoes: readonly MagmaVolcanoItem[];
   earthquakes: readonly MagmaEarthquakeItem[];
   magmaLoading: boolean;
   volcanoFeedStatus: MagmaSourceStatus;
   earthquakeFeedStatus: MagmaSourceStatus;
-  onRequestGeolocation: () => void;
   onClear: () => void;
   onSelectVolcano?: (code: string) => void;
+  onSetRadiusCenter?: (lat: number, lng: number) => void;
 }
 
 function getSourceTagLabel(status: MagmaSourceStatus): string {
@@ -45,17 +43,15 @@ export function MyLocationPanel({
   exposure,
   statusMeta,
   isChecking,
-  isLocating,
   outOfBoundsError,
-  geolocationError,
   volcanoes,
   earthquakes,
   magmaLoading,
   volcanoFeedStatus,
   earthquakeFeedStatus,
-  onRequestGeolocation,
   onClear,
   onSelectVolcano,
+  onSetRadiusCenter,
 }: MyLocationPanelProps) {
   const nearestVolcano = useMemo(
     () =>
@@ -81,35 +77,33 @@ export function MyLocationPanel({
 
   return (
     <section
-      aria-label="Cek paparan geohazard lokasi"
+      aria-label="Inspeksi paparan titik peta"
       className="rounded-lg border border-border bg-surface p-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold text-navy">
-            Cek Paparan Lokasi (my-location)
+            Inspeksi Paparan Titik Peta
           </h2>
           <p className="mt-1 text-xs text-muted">
-            Klik titik mana saja di peta Indonesia atau gunakan GPS perangkat untuk memeriksa zona KRB gunung api, gerakan tanah, gempa, tsunami, dan jarak Haversine.
+            Klik titik pada peta Indonesia untuk memeriksa zona KRB resmi, jarak ke gunung api/gempa terdekat, atau jadikan titik sebagai pusat radius seleksi.
           </p>
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={onRequestGeolocation}
-          disabled={isLocating || isChecking}
-          className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-primary-strong px-3 py-2 text-xs font-semibold text-white transition hover:bg-navy disabled:opacity-60"
-        >
-          {isLocating
-            ? "Mencari GPS Perangkat..."
-            : isChecking
-              ? "Memeriksa Lokasi..."
-              : "Gunakan Lokasi Saya"}
-        </button>
-
-        {checkedLocation ? (
+      {checkedLocation ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {onSetRadiusCenter ? (
+            <button
+              type="button"
+              onClick={() =>
+                onSetRadiusCenter(checkedLocation.lat, checkedLocation.lng)
+              }
+              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-primary-strong px-3 py-2 text-xs font-semibold text-white transition hover:bg-navy"
+            >
+              Jadikan Pusat Radius
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onClear}
@@ -117,8 +111,8 @@ export function MyLocationPanel({
           >
             Bersihkan
           </button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       {outOfBoundsError ? (
         <div
@@ -130,22 +124,13 @@ export function MyLocationPanel({
         </div>
       ) : null}
 
-      {geolocationError ? (
-        <div
-          role="status"
-          className="mt-3 rounded-lg border border-status-stale/35 bg-status-stale-soft p-3 text-xs text-ink"
-        >
-          {geolocationError}
-        </div>
-      ) : null}
-
       {statusMeta?.sourceStatus === "stale_rate_limited" ? (
         <div
           role="status"
           className="mt-3 rounded-lg border border-status-warn/40 bg-status-warn-soft p-3 text-xs text-status-warn"
         >
           Batas permintaan API MAGMA tercapai (429). Menampilkan data cache terakhir
-          {retrySeconds ? ` - coba lagi dalam ${retrySeconds} detik` : ""}.
+          {retrySeconds ? ` (coba lagi dalam ${retrySeconds} detik)` : ""}.
         </div>
       ) : statusMeta?.sourceStatus === "stale_error" ? (
         <div
@@ -208,7 +193,6 @@ export function MyLocationPanel({
 
           {exposure ? (
             <>
-              {/* Official Volcano KRB */}
               <div className="rounded-lg border border-border bg-canvas p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="font-bold text-navy">
@@ -238,7 +222,6 @@ export function MyLocationPanel({
                 )}
               </div>
 
-              {/* Separate Provisional Volcano Advisory (indga: 0) */}
               {exposure.volcanoAdvisory ? (
                 <div
                   role="note"
@@ -246,10 +229,10 @@ export function MyLocationPanel({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-bold text-status-warn">
-                      Informasi Pemodelan / Prakiraan Vulkanik (Bukan Zona KRB Resmi)
+                      Pemodelan / Prakiraan Vulkanik (Bukan Zona KRB Resmi)
                     </span>
                     <span className="rounded border border-status-warn/40 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-bold text-status-warn">
-                      indga: {exposure.volcanoAdvisory.indga} (Non-KRB)
+                      Non-KRB
                     </span>
                   </div>
                   <p className="mt-1 font-semibold text-navy">
@@ -261,7 +244,6 @@ export function MyLocationPanel({
                 </div>
               ) : null}
 
-              {/* Landslide, Earthquake, Tsunami */}
               <div className="grid gap-2">
                 <div className="rounded-lg border border-border bg-canvas p-2.5">
                   <span className="font-bold text-navy">
@@ -344,7 +326,7 @@ export function MyLocationPanel({
         </div>
       ) : !outOfBoundsError && !isChecking ? (
         <p className="mt-3 rounded-lg border border-dashed border-border bg-canvas p-3 text-xs text-muted">
-          Belum ada titik diperiksa. Klik langsung pada peta Indonesia untuk memulai cek lokasi.
+          Belum ada titik dipilih. Klik langsung pada peta Indonesia untuk memeriksa paparan geohazard dan menentukan pusat radius.
         </p>
       ) : null}
     </section>

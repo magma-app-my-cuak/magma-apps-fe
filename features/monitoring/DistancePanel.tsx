@@ -12,7 +12,7 @@ interface DistancePanelProps {
   distances: MemberHazardDistance[];
   selectedMemberId: string | null;
   selectedHazard: MagmaHazardRecord | null;
-  magmaUnavailable: boolean;
+  isLocalReferenceFallback: boolean;
   useRadiusFilter: boolean;
   onSelectMember: (memberId: string) => void;
 }
@@ -21,37 +21,31 @@ export function DistancePanel({
   distances,
   selectedMemberId,
   selectedHazard,
-  magmaUnavailable,
+  isLocalReferenceFallback,
   useRadiusFilter,
   onSelectMember,
 }: DistancePanelProps) {
-  const hasAnySimulated = distances.some(
-    (d) => d.isSimulatedGps || d.isSimulatedHazard
-  );
-
   return (
     <section
-      aria-label="Jarak deterministik warga ke titik MAGMA"
+      aria-label="Jarak deterministik warga ke titik referensi bahaya"
       className="rounded-lg border border-border bg-surface p-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-bold text-navy">
-              Jarak Warga (Simulasi) ke Titik Bahaya
+              Jarak Warga ke Titik Referensi Bahaya
             </h2>
-            {hasAnySimulated || !magmaUnavailable ? (
-              <span className="rounded-md bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-obsidian">
-                SIMULASI
+            {isLocalReferenceFallback ? (
+              <span className="rounded-md border border-status-stale/30 bg-status-stale-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-status-stale">
+                Referensi Lokal (Non-Resmi)
               </span>
             ) : null}
           </div>
           <p className="mt-1 text-xs text-muted">
-            {magmaUnavailable
-              ? "Feed MAGMA sedang tidak tersedia; jarak ke titik bahaya tidak dapat dihitung."
-              : selectedHazard
-                ? `Referensi target: ${selectedHazard.title} (diperbarui ${formatTimeWib(selectedHazard.updatedAt)}).`
-                : "Dihitung ke titik MAGMA terdekat pada cakupan wilayah aktif."}
+            {selectedHazard
+              ? `Referensi target: ${selectedHazard.title} (diperbarui ${formatTimeWib(selectedHazard.updatedAt)}).`
+              : "Dihitung secara deterministik ke titik referensi terdekat pada cakupan wilayah aktif."}
           </p>
         </div>
         <span className="font-mono text-xs font-semibold text-navy">
@@ -67,7 +61,6 @@ export function DistancePanel({
         <ul className="mt-3 space-y-2.5">
           {distances.map((item) => {
             const isSelected = item.memberId === selectedMemberId;
-            const isSimulatedItem = item.isSimulatedGps || item.isSimulatedHazard;
 
             return (
               <li key={item.memberId}>
@@ -83,39 +76,28 @@ export function DistancePanel({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-bold text-navy">
-                          {item.displayName}
-                        </span>
-                        {isSimulatedItem ? (
-                          <span className="rounded bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-obsidian">
-                            SIMULASI
-                          </span>
-                        ) : null}
-                      </div>
+                      <span className="text-sm font-bold text-navy">
+                        {item.displayName}
+                      </span>
 
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <SafetyStatusBadge status={item.safetyStatus} />
                         <FreshnessBadge freshness={item.freshness} />
-                        {!magmaUnavailable && item.withinRecommendedRadius === true ? (
+                        {item.withinRecommendedRadius === true ? (
                           <span className="rounded-md border border-status-sos/30 bg-status-sos-soft px-2 py-0.5 text-[11px] font-semibold text-status-sos">
-                            Dalam Radius Rekomendasi
+                            Dalam Radius Referensi
                           </span>
                         ) : null}
-                        {!magmaUnavailable && item.withinRecommendedRadius === false ? (
+                        {item.withinRecommendedRadius === false ? (
                           <span className="rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-ink">
-                            Di Luar Radius Rekomendasi
+                            Di Luar Radius Referensi
                           </span>
                         ) : null}
                       </div>
                     </div>
 
                     <div className="text-right">
-                      {magmaUnavailable ? (
-                        <p className="text-xs font-semibold text-status-warn">
-                          Jarak ke titik MAGMA tidak tersedia
-                        </p>
-                      ) : !item.hasCoordinates || item.distanceToTargetKm === null ? (
+                      {!item.hasCoordinates || item.distanceToTargetKm === null ? (
                         <p className="text-xs font-semibold text-status-stale">
                           Tidak dapat dihitung (GPS tidak tersedia)
                         </p>
@@ -125,7 +107,7 @@ export function DistancePanel({
                             {formatDistanceKm(item.distanceToTargetKm)}
                           </p>
                           <p className="text-[11px] text-muted">
-                            ke {item.targetHazardTitle?.split(" (")[0] ?? "Titik MAGMA"}
+                            ke {item.targetHazardTitle?.split(" (")[0] ?? "Titik Referensi"}
                           </p>
                         </>
                       )}

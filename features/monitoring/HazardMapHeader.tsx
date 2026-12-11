@@ -1,7 +1,6 @@
 "use client";
 
 interface HazardMapHeaderProps {
-  showSimulatedCitizens: boolean;
   compact: boolean;
   zoomLevel: number;
   onZoomOut: () => void;
@@ -10,7 +9,6 @@ interface HazardMapHeaderProps {
 }
 
 export function HazardMapHeader({
-  showSimulatedCitizens,
   compact,
   zoomLevel,
   onZoomOut,
@@ -20,15 +18,10 @@ export function HazardMapHeader({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        {showSimulatedCitizens ? (
-          <span className="rounded-md bg-primary px-2 py-0.5 font-mono text-xs font-bold text-obsidian">
-            SIMULASI WARGA AKTIF
-          </span>
-        ) : null}
         <span className="text-xs font-semibold text-navy">
           {compact
             ? "Peta MAGMA Indonesia, CARTO Positron & WMS VSI"
-            : "Peta MAGMA Indonesia, WMS VSI & Cek Lokasi"}
+            : "Peta MAGMA Indonesia, WMS VSI & Inspeksi Titik"}
         </span>
       </div>
 
@@ -55,7 +48,7 @@ export function HazardMapHeader({
         <button
           type="button"
           onClick={onReset}
-          aria-label="Reset tampilan peta ke cakupan awal"
+          aria-label="Reset tampilan peta ke cakupan wilayah aktif"
           className="min-h-11 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-navy hover:border-navy"
         >
           Reset

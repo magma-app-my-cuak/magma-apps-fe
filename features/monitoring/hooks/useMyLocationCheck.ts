@@ -32,9 +32,7 @@ export function useMyLocationCheck() {
   );
   const [statusMeta, setStatusMeta] = useState<MyLocationCheckMeta | null>(null);
   const [isChecking, setIsChecking] = useState(false);
-  const [isLocating, setIsLocating] = useState(false);
   const [outOfBoundsError, setOutOfBoundsError] = useState<string | null>(null);
-  const [geolocationError, setGeolocationError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const lastTriggerAtRef = useRef<number>(0);
@@ -48,8 +46,6 @@ export function useMyLocationCheck() {
 
   const checkCoordinates = useCallback(
     async (lat: number, lng: number, label?: string | null) => {
-      setGeolocationError(null);
-
       if (!isWithinIndonesiaBounds(lat, lng)) {
         abortRef.current?.abort();
         setIsChecking(false);
@@ -64,7 +60,7 @@ export function useMyLocationCheck() {
       const coordsKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
       if (
         now - lastTriggerAtRef.current < RAPID_CLICK_THROTTLE_MS &&
-        lastCoordsKeyRef.current !== null
+        lastCoordsKeyRef.current === coordsKey
       ) {
         return;
       }
@@ -125,65 +121,13 @@ export function useMyLocationCheck() {
     []
   );
 
-  const requestBrowserGeolocation = useCallback(() => {
-    setGeolocationError(null);
-    setOutOfBoundsError(null);
-
-    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-      setGeolocationError(
-        "Browser Anda tidak mendukung geolokasi perangkat. Klik langsung pada peta untuk memeriksa koordinat."
-      );
-      return;
-    }
-
-    setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setIsLocating(false);
-        const accuracyLabel = Number.isFinite(position.coords.accuracy)
-          ? ` (±${Math.round(position.coords.accuracy)} m)`
-          : "";
-        void checkCoordinates(
-          position.coords.latitude,
-          position.coords.longitude,
-          `Lokasi GPS Perangkat${accuracyLabel}`
-        );
-      },
-      (geoError) => {
-        setIsLocating(false);
-        if (geoError.code === 1) {
-          setGeolocationError(
-            "Izin lokasi ditolak oleh browser. Anda tetap dapat mengklik titik mana saja pada peta Indonesia."
-          );
-        } else if (geoError.code === 2) {
-          setGeolocationError(
-            "Posisi GPS perangkat tidak tersedia saat ini. Silakan klik titik pada peta."
-          );
-        } else if (geoError.code === 3) {
-          setGeolocationError(
-            "Permintaan lokasi GPS melewati batas waktu (timeout). Silakan coba lagi atau klik peta."
-          );
-        } else {
-          setGeolocationError(
-            "Tidak dapat memperoleh lokasi GPS perangkat. Silakan klik titik pada peta."
-          );
-        }
-      },
-      {
-        enableHighAccuracy: false,
-        timeout: 10000,
-        maximumAge: 60000,
-      }
-    );
-  }, [checkCoordinates]);
-
   const clearLocationCheck = useCallback(() => {
     abortRef.current?.abort();
+    lastCoordsKeyRef.current = null;
     setCheckedLocation(null);
     setExposure(null);
     setStatusMeta(null);
     setOutOfBoundsError(null);
-    setGeolocationError(null);
     setIsChecking(false);
   }, []);
 
@@ -192,11 +136,8 @@ export function useMyLocationCheck() {
     exposure,
     statusMeta,
     isChecking,
-    isLocating,
     outOfBoundsError,
-    geolocationError,
     checkCoordinates,
-    requestBrowserGeolocation,
     clearLocationCheck,
   };
 }
