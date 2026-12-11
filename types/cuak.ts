@@ -115,6 +115,30 @@ export type SmsDeliveryState =
   | "failed"
   | "unknown";
 
+export type BroadcastGatewayMode =
+  | "simulation"
+  | "offline_mock"
+  | "httpsms_live";
+
+export type PoskoVerificationStatus = "verified" | "candidate_unverified";
+
+export interface PoskoRecord {
+  id: string;
+  name: string;
+  kabupatenId: string;
+  kecamatanId: string;
+  locationLabel: string;
+  capacityTotal: number | null;
+  capacityAvailable: number | null;
+  accessStatus: "open" | "restricted" | "unknown";
+  officialRouteLabel: string | null;
+  officialRouteVerified: boolean;
+  verificationStatus: PoskoVerificationStatus;
+  sourceLabel: string;
+  updatedAt: string;
+  isSimulated: true;
+}
+
 export interface BroadcastRecipientOutcome {
   recipientId: string;
   displayName: string;
@@ -122,6 +146,9 @@ export interface BroadcastRecipientOutcome {
   freshness: LocationFreshness;
   state: SmsDeliveryState;
   reason?: string;
+  gatewayMessageId?: string;
+  requestId?: string;
+  statusCheckedAt?: string;
 }
 
 export interface BroadcastBatchRecord {
@@ -135,8 +162,44 @@ export interface BroadcastBatchRecord {
   targetCount: number;
   summary: Record<SmsDeliveryState, number>;
   recipients: BroadcastRecipientOutcome[];
-  gatewayMode: "simulation" | "offline_mock";
-  isSimulated: true;
+  gatewayMode: BroadcastGatewayMode;
+  isSimulated: boolean;
+  allowedKabupatenIds?: string[];
+  operatorId?: string;
+  isAiDraft?: boolean;
+  aiDraftConfirmed?: boolean;
+}
+
+export interface AiEvacuationCandidate {
+  poskoName: string;
+  kecamatanName: string;
+  verificationStatus: PoskoVerificationStatus;
+  rationale: string;
+  missingChecks: string[];
+}
+
+export interface AiEvacuationAnalysisResult {
+  situationSummary: string;
+  prioritySummary: string;
+  proposedOperatorActions: string[];
+  evacuationCandidates: AiEvacuationCandidate[];
+  recommendedCategory: BroadcastCategory;
+  recommendedCategoryReason: string;
+  informationSources: string[];
+  dataLimitations: string[];
+  generatedAt: string;
+  modelId: string;
+}
+
+export interface AiBroadcastTemplateResult {
+  category: BroadcastCategory;
+  internalTitle: string;
+  messageBody: string;
+  segmentCount: number;
+  groundingNotes: string[];
+  warnings: string[];
+  generatedAt: string;
+  modelId: string;
 }
 
 export type DemoFaultMode = "normal" | "loading" | "error" | "empty" | "magma_down";
