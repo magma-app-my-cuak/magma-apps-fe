@@ -61,7 +61,7 @@ export function AiEvacuationAnalysisPanel({
             {knowledgeSummary ? (
               <span className="rounded-md border border-primary-strong/25 bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary-strong">
                 {knowledgeSummary.dataSourceMode === "simulation"
-                  ? "Sumber: Data Simulasi (Bebas PII)"
+                  ? "Sumber: Data Wilayah Teragregasi (Bebas PII)"
                   : "Sumber: Backend Live (Bebas PII)"}
               </span>
             ) : null}

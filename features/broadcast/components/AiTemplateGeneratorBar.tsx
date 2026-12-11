@@ -210,7 +210,6 @@ interface BroadcastEditorSectionProps {
   lastTemplate: AiBroadcastTemplateResult | null;
   serverMissingFields: string[] | null;
   templateError: string | null;
-  simulateGatewayOffline: boolean;
   trimmedLength: number;
   segments: number;
   submitError: string | null;
@@ -220,7 +219,6 @@ interface BroadcastEditorSectionProps {
   onSwitchToManualTemplate: (category: BroadcastCategory) => void;
   onChangeTitle: (value: string) => void;
   onChangeBody: (value: string) => void;
-  onToggleOffline: (checked: boolean) => void;
   onOpenReview: () => void;
 }
 
@@ -231,7 +229,6 @@ export function BroadcastEditorSection({
   lastTemplate,
   serverMissingFields,
   templateError,
-  simulateGatewayOffline,
   trimmedLength,
   segments,
   submitError,
@@ -241,7 +238,6 @@ export function BroadcastEditorSection({
   onSwitchToManualTemplate,
   onChangeTitle,
   onChangeBody,
-  onToggleOffline,
   onOpenReview,
 }: BroadcastEditorSectionProps) {
   return (
@@ -300,7 +296,7 @@ export function BroadcastEditorSection({
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label htmlFor="broadcast-body" className="block text-xs font-semibold text-navy">
-            Isi Pesan SMS (Mode Demo otomatis diawali [SIMULASI CUAK])
+            Isi Pesan SMS
           </label>
           <span className="font-mono text-xs text-muted">
             {trimmedLength}/{MAX_SMS_LENGTH} karakter | Estimasi {segments} segmen SMS
@@ -312,22 +308,10 @@ export function BroadcastEditorSection({
           maxLength={MAX_SMS_LENGTH}
           value={draft.messageBody}
           onChange={(e) => onChangeBody(e.target.value)}
-          placeholder="[SIMULASI CUAK] Tulis instruksi singkat dan jelas..."
+          placeholder="Tulis instruksi singkat dan jelas..."
           className="mt-1.5 w-full rounded-lg border border-border bg-surface p-3 text-sm text-navy"
         />
       </div>
-
-      <label className="flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink">
-        <input
-          type="checkbox"
-          checked={simulateGatewayOffline}
-          onChange={(e) => onToggleOffline(e.target.checked)}
-          className="h-4 w-4 accent-primary-strong"
-        />
-        <span>
-          Uji mode gateway httpSMS offline (menghasilkan status failed jujur tanpa mengklaim terkirim).
-        </span>
-      </label>
 
       {submitError ? (
         <div

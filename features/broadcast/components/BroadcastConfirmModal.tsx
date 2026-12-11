@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { CloseXIcon, SosBeaconIcon } from "@/components/ui/Icons";
 import { FreshnessBadge } from "@/components/ui/StatusBadges";
 import {
@@ -37,6 +38,17 @@ export function BroadcastConfirmModal({
   onClose,
   onConfirmSend,
 }: BroadcastConfirmModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !submitting) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, submitting, onClose]);
+
   if (!open) return null;
 
   const trimmed = messageBody.trim();
@@ -53,13 +65,14 @@ export function BroadcastConfirmModal({
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id="confirm-broadcast-title" className="text-lg font-bold text-navy">
-            Konfirmasi Pengiriman Batch SMS (Simulasi)
+            Konfirmasi Pengiriman Batch SMS
           </h2>
           <button
             type="button"
+            disabled={submitting}
             aria-label="Tutup dialog konfirmasi"
             onClick={onClose}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border text-ink hover:bg-canvas"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border text-ink hover:bg-canvas disabled:opacity-50"
           >
             <CloseXIcon />
           </button>
@@ -139,7 +152,7 @@ export function BroadcastConfirmModal({
             className="min-h-11 rounded-lg bg-status-sos px-5 py-2 text-sm font-semibold text-white hover:bg-navy disabled:opacity-60"
           >
             {submitting
-              ? "Mengirim Batch Simulasi..."
+              ? "Mengirim Batch SMS..."
               : "Konfirmasi & Kirim Batch"}
           </button>
         </div>
@@ -165,9 +178,6 @@ export function BroadcastTargetPreviewSection({
     <section className="space-y-4 rounded-lg border border-border bg-surface p-5 lg:col-span-2">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-bold text-navy">1. Preview Target GPS</h2>
-        <span className="rounded-md bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-obsidian">
-          ALLOWLIST DEMO
-        </span>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
