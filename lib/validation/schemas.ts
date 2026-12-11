@@ -38,7 +38,7 @@ export const broadcastPayloadSchema = z.object({
   recipientIds: z
     .array(z.string().trim().min(1))
     .min(1, "Minimal harus ada 1 penerima valid.")
-    .max(25, "Mode simulasi dibatasi maksimal 25 penerima per batch."),
+    .max(25, "Batas maksimal 25 penerima per batch."),
   includeStaleGps: z.boolean(),
   simulateGatewayOffline: z.boolean().optional(),
 });

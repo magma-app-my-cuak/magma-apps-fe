@@ -7,6 +7,7 @@ import {
   CloseXIcon,
   SosBeaconIcon,
 } from "@/components/ui/Icons";
+import { Select } from "@/components/ui/Select";
 import { ErrorPanel, LoadingPanel } from "@/components/ui/StateViews";
 import { FreshnessBadge, SmsDeliveryBadge } from "@/components/ui/StatusBadges";
 import { useConsole } from "@/features/console/ConsoleContext";
@@ -369,20 +370,15 @@ export function BroadcastView() {
               >
                 Kategori Pesan
               </label>
-              <select
+              <Select<BroadcastCategory>
                 id="broadcast-category"
                 value={category}
-                onChange={(e) => setCategory(e.target.value as BroadcastCategory)}
-                className="mt-1 min-h-11 w-full rounded-lg border border-border bg-surface px-3 text-sm text-navy"
-              >
-                {(Object.keys(BROADCAST_TEMPLATES) as BroadcastCategory[]).map(
-                  (key) => (
-                    <option key={key} value={key}>
-                      {BROADCAST_TEMPLATES[key].label}
-                    </option>
-                  )
+                options={(Object.keys(BROADCAST_TEMPLATES) as BroadcastCategory[]).map(
+                  (key) => ({ value: key, label: BROADCAST_TEMPLATES[key].label })
                 )}
-              </select>
+                onChange={setCategory}
+                className="mt-1 w-full"
+              />
             </div>
           </div>
 

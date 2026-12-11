@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CloseXIcon } from "@/components/ui/Icons";
+import { Select } from "@/components/ui/Select";
 import { EmptyPanel } from "@/components/ui/StateViews";
 import { SmsDeliveryBadge } from "@/components/ui/StatusBadges";
 import { useConsole } from "@/features/console/ConsoleContext";
@@ -105,19 +106,20 @@ export function BroadcastHistoryView() {
           >
             Filter Hasil Batch
           </label>
-          <select
+          <Select<"all" | "has_failed" | "clean">
             id="history-status-filter"
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as "all" | "has_failed" | "clean");
+            options={[
+              { value: "all", label: `Semua Batch (${broadcastBatches.length})` },
+              { value: "has_failed", label: "Memiliki Penerima Gagal" },
+              { value: "clean", label: "Tanpa Kegagalan" },
+            ]}
+            onChange={(value) => {
+              setStatusFilter(value);
               setCurrentPage(1);
             }}
-            className="min-h-11 rounded-lg border border-border bg-surface px-3 text-sm text-navy"
-          >
-            <option value="all">Semua Batch ({broadcastBatches.length})</option>
-            <option value="has_failed">Memiliki Penerima Gagal</option>
-            <option value="clean">Tanpa Kegagalan</option>
-          </select>
+            className="w-full sm:w-64"
+          />
         </div>
       </section>
 

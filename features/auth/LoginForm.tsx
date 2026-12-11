@@ -78,10 +78,6 @@ export function LoginForm({ sessionExpired }: { sessionExpired: boolean }) {
         </div>
       </div>
 
-      <div className="mt-5 rounded-lg border border-primary-strong/20 bg-primary-soft p-3 text-xs font-medium text-primary-strong">
-        Mode Simulasi MVP: Akun operator dikelola oleh tim backend (tidak tersedia pendaftaran publik). Masukkan kata sandi uji minimal 6 karakter.
-      </div>
-
       {errorMessage ? (
         <div
           role="alert"

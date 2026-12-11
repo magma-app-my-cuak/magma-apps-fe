@@ -27,6 +27,7 @@
 
 @layer base {
   html {
+    color-scheme: light;
     background-color: var(--color-canvas);
     color: var(--color-ink);
   }
@@ -35,6 +36,12 @@
     font-family: var(--font-sans);
     background-color: var(--color-canvas);
     color: var(--color-ink);
+  }
+
+  select,
+  select option {
+    background-color: var(--color-surface);
+    color: var(--color-navy);
   }
 
   a[href],

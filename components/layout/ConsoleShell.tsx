@@ -14,10 +14,9 @@ import {
   RadarMapIcon,
   RefreshSpinIcon,
 } from "@/components/ui/Icons";
+import { Select, type SelectOption } from "@/components/ui/Select";
 import { useConsole } from "@/features/console/ConsoleContext";
 import { apiClient } from "@/lib/api/client";
-import { formatTimeWib } from "@/lib/geo/hazardMath";
-import type { DemoFaultMode } from "@/types/cuak";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: DashboardGridIcon },
@@ -36,9 +35,6 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     filter,
     setKabupatenId,
     setKecamatanId,
-    faultMode,
-    setFaultMode,
-    lastRefreshedAt,
     refreshNow,
   } = useConsole();
 
@@ -48,6 +44,19 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const selectedKabupaten = allowedRegions.find(
     (region) => region.id === filter.kabupatenId
   );
+
+  const kabupatenOptions: SelectOption[] = [
+    { value: "all", label: "Semua Wilayah Izin" },
+    ...allowedRegions.map((kab) => ({ value: kab.id, label: kab.name })),
+  ];
+
+  const kecamatanOptions: SelectOption[] = [
+    { value: "all", label: "Semua Kecamatan" },
+    ...(selectedKabupaten?.kecamatan.map((kec) => ({
+      value: kec.id,
+      label: kec.name,
+    })) ?? []),
+  ];
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -80,21 +89,6 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <div
-        role="region"
-        aria-label="Penanda mode simulasi"
-        className="border-b border-primary-strong/20 bg-primary-soft px-4 py-2 text-xs font-semibold text-primary-strong lg:pl-64"
-      >
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-          <span>
-            MODE SIMULASI MVP: Data wilayah, lokasi GPS, dan layer MAGMA adalah data sintetis untuk demonstrasi (bukan peringatan resmi instansi).
-          </span>
-          <span className="font-mono text-[11px]">
-            Pembaruan: {formatTimeWib(lastRefreshedAt)}
-          </span>
-        </div>
-      </div>
-
       {/* Desktop sidebar */}
       <aside
         aria-label="Navigasi utama"
@@ -221,62 +215,35 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                 <span>Menu</span>
               </button>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <label htmlFor="global-kabupaten" className="sr-only">
                   Filter Kabupaten atau Kota
                 </label>
-                <select
+                <Select
                   id="global-kabupaten"
                   value={filter.kabupatenId}
-                  onChange={(e) => setKabupatenId(e.target.value)}
-                  className="min-h-11 rounded-lg border border-border bg-surface px-3 text-sm font-medium text-navy"
-                >
-                  <option value="all">Semua Wilayah Izin</option>
-                  {allowedRegions.map((kab) => (
-                    <option key={kab.id} value={kab.id}>
-                      {kab.name}
-                    </option>
-                  ))}
-                </select>
+                  options={kabupatenOptions}
+                  onChange={setKabupatenId}
+                  ariaLabel="Filter Kabupaten atau Kota"
+                  className="w-full sm:w-52"
+                />
 
                 <label htmlFor="global-kecamatan" className="sr-only">
                   Filter Kecamatan
                 </label>
-                <select
+                <Select
                   id="global-kecamatan"
                   value={filter.kecamatanId}
+                  options={kecamatanOptions}
                   disabled={!selectedKabupaten}
-                  onChange={(e) => setKecamatanId(e.target.value)}
-                  className="min-h-11 rounded-lg border border-border bg-surface px-3 text-sm font-medium text-navy disabled:bg-canvas disabled:text-muted"
-                >
-                  <option value="all">Semua Kecamatan</option>
-                  {selectedKabupaten?.kecamatan.map((kec) => (
-                    <option key={kec.id} value={kec.id}>
-                      {kec.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setKecamatanId}
+                  ariaLabel="Filter Kecamatan"
+                  className="w-full sm:w-48"
+                />
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor="demo-state-switch" className="sr-only">
-                Mode uji state antarmuka
-              </label>
-              <select
-                id="demo-state-switch"
-                value={faultMode}
-                onChange={(e) => setFaultMode(e.target.value as DemoFaultMode)}
-                className="min-h-11 rounded-lg border border-border bg-canvas px-3 text-xs font-semibold text-ink"
-                title="Simulasikan state loading, kosong, error, atau gangguan layer MAGMA"
-              >
-                <option value="normal">Uji State: Normal</option>
-                <option value="loading">Uji State: Loading</option>
-                <option value="empty">Uji State: Data Kosong</option>
-                <option value="error">Uji State: Error Backend</option>
-                <option value="magma_down">Uji State: Layer MAGMA Gagal</option>
-              </select>
-
               <button
                 type="button"
                 onClick={refreshNow}

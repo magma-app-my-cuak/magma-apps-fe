@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { Select, type SelectOption } from "@/components/ui/Select";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/ui/StateViews";
 import { SafetyStatusBadge } from "@/components/ui/StatusBadges";
 import { useConsole } from "@/features/console/ConsoleContext";
@@ -76,6 +77,14 @@ export function FamiliesView({
     );
   }
 
+  const statusOptions: SelectOption<FamilyStatusFilter>[] = [
+    { value: "all", label: `Semua Status (${filteredFamilies.length})` },
+    { value: "sos", label: "SOS Aktif" },
+    { value: "unconfirmed", label: "Belum Terkonfirmasi" },
+    { value: "safe", label: "Aman Terkonfirmasi" },
+    { value: "stale", label: "Memiliki GPS Basi / Kosong" },
+  ];
+
   const totalPages = Math.max(
     1,
     Math.ceil(sortedAndFiltered.length / PAGE_SIZE)
@@ -127,21 +136,16 @@ export function FamiliesView({
             >
               Filter Status Keluarga
             </label>
-            <select
+            <Select<FamilyStatusFilter>
               id="family-status-filter"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as FamilyStatusFilter);
+              options={statusOptions}
+              onChange={(value) => {
+                setStatusFilter(value);
                 setCurrentPage(1);
               }}
-              className="mt-1 min-h-11 w-full rounded-lg border border-border bg-surface px-3 text-sm font-medium text-navy md:w-56"
-            >
-              <option value="all">Semua Status ({filteredFamilies.length})</option>
-              <option value="sos">SOS Aktif</option>
-              <option value="unconfirmed">Belum Terkonfirmasi</option>
-              <option value="safe">Aman Terkonfirmasi</option>
-              <option value="stale">Memiliki GPS Basi / Kosong</option>
-            </select>
+              className="mt-1 w-full md:w-60"
+            />
           </div>
         </div>
       </section>
