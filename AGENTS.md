@@ -20,6 +20,7 @@ Always follow `.agents/docs/security.md` for authentication, family location/PII
 
 ## Development Workflow
 - Make the smallest change that satisfies the request.
+- Keep every source file (`.ts`, `.tsx`, `.css`) at a maximum of 400 lines; split larger modules into focused components, hooks, services, or helpers (see `.agents/docs/architecture.md`).
 - Reuse existing components, domain helpers, and patterns.
 - Do not add dependencies or introduce a new architecture without a clear reason.
 - Preserve existing behavior unless a change is requested.
