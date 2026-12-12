@@ -1,13 +1,11 @@
 "use client";
 
 import {
-  RefreshSpinIcon,
   ShieldCheckIcon,
   SosBeaconIcon,
   UnconfirmedQuestionIcon,
 } from "@/components/ui/Icons";
 import {
-  BROADCAST_CATEGORIES,
   BROADCAST_CATEGORY_LABELS,
   type ClientTemplateReadiness,
 } from "@/features/broadcast/broadcastEditorUtils";
@@ -22,50 +20,12 @@ interface AiTemplateGeneratorBarProps {
   onChangeModeTab: (tab: "manual" | "ai") => void;
   selectedCategory: BroadcastCategory;
   readiness: ClientTemplateReadiness;
-  generating: boolean;
   isAiDraft: boolean;
   aiDraftConfirmed: boolean;
   lastTemplate: AiBroadcastTemplateResult | null;
   serverMissingFields: string[] | null;
   error: string | null;
-  onSelectCategory: (category: BroadcastCategory) => void;
-  onGenerate: () => void;
   onSwitchToManualTemplate: (category: BroadcastCategory) => void;
-}
-
-function CategoryPillGroup({
-  selectedCategory,
-  onSelectCategory,
-}: {
-  selectedCategory: BroadcastCategory;
-  onSelectCategory: (category: BroadcastCategory) => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="Kategori Template Broadcast"
-      className="flex flex-wrap gap-2"
-    >
-      {BROADCAST_CATEGORIES.map((cat) => {
-        const active = selectedCategory === cat;
-        return (
-          <button
-            key={cat}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onSelectCategory(cat)}
-            className={`min-h-10 px-3.5 py-1.5 text-xs font-semibold ${
-              active
-                ? "cuak-liquid-btn-primary text-white"
-                : "cuak-liquid-btn text-ink hover:text-navy"
-            }`}
-          >
-            {BROADCAST_CATEGORY_LABELS[cat]}
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 export function AiTemplateGeneratorBar({
@@ -73,14 +33,11 @@ export function AiTemplateGeneratorBar({
   onChangeModeTab,
   selectedCategory,
   readiness,
-  generating,
   isAiDraft,
   aiDraftConfirmed,
   lastTemplate,
   serverMissingFields,
   error,
-  onSelectCategory,
-  onGenerate,
   onSwitchToManualTemplate,
 }: AiTemplateGeneratorBarProps) {
   const blockedFields =
@@ -90,12 +47,17 @@ export function AiTemplateGeneratorBar({
         ? readiness.missingFields
         : [];
 
-  const isGenerateDisabled = generating || !readiness.ready;
-
   const tabs: Array<{ id: "manual" | "ai"; label: string; dot?: boolean }> = [
     { id: "manual", label: "Template Manual" },
     { id: "ai", label: "Generator AI", dot: isAiDraft },
   ];
+
+  function handleTabClick(tabId: "manual" | "ai") {
+    onChangeModeTab(tabId);
+    if (tabId === "manual" && isAiDraft) {
+      onSwitchToManualTemplate(selectedCategory);
+    }
+  }
 
   return (
     <div className="cuak-liquid-glass-sub space-y-3 p-4">
@@ -112,7 +74,7 @@ export function AiTemplateGeneratorBar({
               type="button"
               role="tab"
               aria-selected={selected}
-              onClick={() => onChangeModeTab(tab.id)}
+              onClick={() => handleTabClick(tab.id)}
               className={`inline-flex min-h-10 items-center justify-center gap-1.5 px-3 text-xs font-semibold transition ${
                 selected
                   ? "cuak-liquid-btn text-primary-strong"
@@ -132,14 +94,14 @@ export function AiTemplateGeneratorBar({
       </div>
 
       {modeTab === "manual" ? (
-        <div role="tabpanel" className="space-y-3 pt-1">
+        <div role="tabpanel" className="space-y-2 pt-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="block text-xs font-bold text-navy">
                 Template Manual Operator
               </span>
               <p className="text-[11px] text-muted">
-                Pilih kategori dan terapkan template dasar untuk disunting langsung di editor.
+                Pilih kategori pada dropdown Kategori Pesan di bawah lalu sunting judul dan isi pesan SMS secara langsung.
               </p>
             </div>
             {!isAiDraft ? (
@@ -148,59 +110,21 @@ export function AiTemplateGeneratorBar({
               </span>
             ) : null}
           </div>
-
-          <CategoryPillGroup
-            selectedCategory={selectedCategory}
-            onSelectCategory={onSelectCategory}
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => onSwitchToManualTemplate(selectedCategory)}
-              className="cuak-liquid-btn min-h-10 px-4 py-1.5 text-xs font-semibold text-navy hover:text-primary-strong"
-            >
-              Terapkan Template Manual
-            </button>
-            <span className="text-[11px] text-muted">
-              Dapat dikirim tanpa proses verifikasi draft AI.
-            </span>
-          </div>
+          <p className="text-[11px] text-muted">
+            Dapat dikirim langsung tanpa proses verifikasi draft AI.
+          </p>
         </div>
       ) : (
         <div role="tabpanel" className="space-y-3 pt-1">
-          <div>
-            <span className="block text-xs font-bold text-navy">
-              Generator Draft Pesan AI Berdasarkan Konteks Wilayah
-            </span>
-            <p className="text-[11px] text-muted">
-              Pilih kategori lalu susun draft otomatis berbasis konteks hazard dan posko wilayah aktif.
-            </p>
-          </div>
-
-          <CategoryPillGroup
-            selectedCategory={selectedCategory}
-            onSelectCategory={onSelectCategory}
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              disabled={isGenerateDisabled}
-              onClick={onGenerate}
-              className="cuak-liquid-btn-primary inline-flex min-h-11 items-center gap-2 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-            >
-              <RefreshSpinIcon
-                className={`h-4 w-4 ${generating ? "animate-spin" : ""}`}
-              />
-              <span>
-                {generating
-                  ? "Menyusun Draft AI..."
-                  : isAiDraft
-                    ? "Regenerate Draft AI"
-                    : "Generate Draft AI"}
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <span className="block text-xs font-bold text-navy">
+                Generator Draft Pesan AI Berdasarkan Konteks Wilayah
               </span>
-            </button>
+              <p className="text-[11px] text-muted">
+                Pilih kategori di dropdown Kategori Pesan lalu klik tombol Generate Draft AI di sebelah kanan dropdown.
+              </p>
+            </div>
 
             {isAiDraft ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-strong/25 bg-primary-soft/85 px-3 py-1 text-xs font-semibold text-primary-strong">

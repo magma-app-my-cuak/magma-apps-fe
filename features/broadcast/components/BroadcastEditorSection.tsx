@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BroadcastWaveIcon, SosBeaconIcon } from "@/components/ui/Icons";
+import { BroadcastWaveIcon, RefreshSpinIcon, SosBeaconIcon } from "@/components/ui/Icons";
 import { Select } from "@/components/ui/Select";
 import {
   BROADCAST_CATEGORIES,
@@ -54,6 +54,7 @@ export function BroadcastEditorSection({
   onOpenReview,
 }: BroadcastEditorSectionProps) {
   const [modeTab, setModeTab] = useState<"manual" | "ai">("manual");
+  const isGenerateDisabled = generating || !readiness.ready;
 
   return (
     <section className="cuak-liquid-glass space-y-4 p-5 lg:col-span-3">
@@ -66,18 +67,15 @@ export function BroadcastEditorSection({
         onChangeModeTab={setModeTab}
         selectedCategory={draft.category}
         readiness={readiness}
-        generating={generating}
         isAiDraft={draft.isAiDraft}
         aiDraftConfirmed={draft.aiDraftConfirmed}
         lastTemplate={lastTemplate}
         serverMissingFields={serverMissingFields}
         error={templateError}
-        onSelectCategory={onSelectCategory}
-        onGenerate={onGenerateAi}
         onSwitchToManualTemplate={onSwitchToManualTemplate}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="space-y-4">
         <div>
           <label
             htmlFor="broadcast-title"
@@ -96,24 +94,46 @@ export function BroadcastEditorSection({
           />
         </div>
 
-        <div>
-          <label
-            htmlFor="broadcast-category"
-            className="block text-xs font-semibold text-navy"
-          >
-            Kategori Pesan
-          </label>
-          <Select<BroadcastCategory>
-            id="broadcast-category"
-            value={draft.category}
-            options={BROADCAST_CATEGORIES.map((key) => ({
-              value: key,
-              label: BROADCAST_CATEGORY_LABELS[key],
-            }))}
-            onChange={onSelectCategory}
-            variant="glass"
-            className="mt-1 w-full"
-          />
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <label
+              htmlFor="broadcast-category"
+              className="block text-xs font-semibold text-navy"
+            >
+              Kategori Pesan
+            </label>
+            <Select<BroadcastCategory>
+              id="broadcast-category"
+              value={draft.category}
+              options={BROADCAST_CATEGORIES.map((key) => ({
+                value: key,
+                label: BROADCAST_CATEGORY_LABELS[key],
+              }))}
+              onChange={onSelectCategory}
+              variant="glass"
+              className="mt-1 w-full"
+            />
+          </div>
+
+          {modeTab === "ai" ? (
+            <button
+              type="button"
+              disabled={isGenerateDisabled}
+              onClick={onGenerateAi}
+              className="cuak-liquid-btn-primary inline-flex min-h-11 shrink-0 items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              <RefreshSpinIcon
+                className={`h-4 w-4 ${generating ? "animate-spin" : ""}`}
+              />
+              <span>
+                {generating
+                  ? "Menyusun Draft AI..."
+                  : draft.isAiDraft
+                    ? "Regenerate Draft AI"
+                    : "Generate Draft AI"}
+              </span>
+            </button>
+          ) : null}
         </div>
       </div>
 
