@@ -265,6 +265,9 @@ export interface HazardMapCanvasProps {
   heightClassName?: string;
   compact?: boolean;
   fullBleed?: boolean;
+  basemapId?: "carto" | "osm" | "hot" | "topo" | "satellite";
+  onBasemapChange?: (id: "carto" | "osm" | "hot" | "topo" | "satellite") => void;
+  hideBasemapSwitcher?: boolean;
   volcanoes?: MagmaVolcanoItem[];
   earthquakes?: MagmaEarthquakeItem[];
   selectedVolcanoCode?: string | null;

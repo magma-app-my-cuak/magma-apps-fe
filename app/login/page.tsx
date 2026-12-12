@@ -41,7 +41,7 @@ export default function LoginPage({
   searchParams: Promise<{ reason?: string }>;
 }) {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-10">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-[radial-gradient(circle_at_top_left,_rgba(236,101,43,0.12),_transparent_42%),radial-gradient(circle_at_bottom_right,_rgba(17,26,74,0.08),_transparent_45%),linear-gradient(180deg,#f8f9fc_0%,#eef2f8_100%)] px-4 py-10">
       <div className="w-full max-w-md">
         <Suspense
           fallback={

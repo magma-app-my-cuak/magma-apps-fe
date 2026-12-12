@@ -38,6 +38,9 @@ export function HazardMapCanvas({
   heightClassName = "h-112",
   compact = false,
   fullBleed = false,
+  basemapId: controlledBasemapId,
+  onBasemapChange,
+  hideBasemapSwitcher = false,
   volcanoes = [],
   earthquakes = [],
   selectedVolcanoCode = null,
@@ -71,9 +74,11 @@ export function HazardMapCanvas({
     onBasemapError,
   });
 
-  const [basemapId, setBasemapId] = useState<BasemapId>("osm");
+  const [internalBasemapId, setInternalBasemapId] = useState<BasemapId>("carto");
   const [zoomLevel, setZoomLevel] = useState<number>(DEFAULT_MAP_ZOOM);
   const [basemapOffline, setBasemapOffline] = useState(false);
+
+  const activeBasemapId = controlledBasemapId ?? internalBasemapId;
 
   useEffect(() => {
     callbacksRef.current = {
@@ -99,13 +104,20 @@ export function HazardMapCanvas({
 
   const showLocalFallbackHazards = showHazardLayer && volcanoes.length === 0;
 
-  const handleBasemapChange = useCallback((nextId: BasemapId) => {
-    basemapLoadedRef.current = false;
-    basemapErrorsRef.current = 0;
-    setBasemapOffline(false);
-    callbacksRef.current.onBasemapError?.(false);
-    setBasemapId(nextId);
-  }, []);
+  const handleBasemapChange = useCallback(
+    (nextId: BasemapId) => {
+      basemapLoadedRef.current = false;
+      basemapErrorsRef.current = 0;
+      setBasemapOffline(false);
+      callbacksRef.current.onBasemapError?.(false);
+      if (onBasemapChange) {
+        onBasemapChange(nextId);
+      } else {
+        setInternalBasemapId(nextId);
+      }
+    },
+    [onBasemapChange]
+  );
 
   const fitMapToCurrentScope = useCallback(() => {
     const map = mapRef.current;
@@ -202,7 +214,8 @@ export function HazardMapCanvas({
     return () => {
       resizeObserver?.disconnect();
       if (basemapLayerRef.current) {
-        basemapLayerRef.current.off();
+        map.removeLayer(basemapLayerRef.current);
+        basemapLayerRef.current.off("tileload").off("tileerror");
         basemapLayerRef.current = null;
       }
       clearWmsRegistry(map, wmsRegistry);
@@ -217,10 +230,13 @@ export function HazardMapCanvas({
     const map = mapRef.current;
     if (!map) return;
 
-    const config = getBasemapConfig(basemapId);
+    basemapLoadedRef.current = false;
+    basemapErrorsRef.current = 0;
+
+    const config = getBasemapConfig(activeBasemapId);
     if (basemapLayerRef.current) {
-      basemapLayerRef.current.off();
       map.removeLayer(basemapLayerRef.current);
+      basemapLayerRef.current.off("tileload").off("tileerror");
       basemapLayerRef.current = null;
     }
 
@@ -252,13 +268,13 @@ export function HazardMapCanvas({
     }
 
     return () => {
-      basemap.off();
       if (mapRef.current && basemapLayerRef.current === basemap) {
         map.removeLayer(basemap);
         basemapLayerRef.current = null;
       }
+      basemap.off("tileload").off("tileerror");
     };
-  }, [basemapId]);
+  }, [activeBasemapId]);
 
   const scopeKey = `${filter.kabupatenId}|${filter.kecamatanId}|${filter.useRadiusFilter}`;
   useEffect(() => {
@@ -330,49 +346,41 @@ export function HazardMapCanvas({
   }, [distanceLine]);
 
   return (
-    <div
-      className={
-        fullBleed
-          ? "cuak-leaflet-shell overflow-hidden border-b border-border bg-surface"
-          : "cuak-leaflet-shell overflow-hidden rounded-lg border border-border bg-surface"
-      }
-    >
-      <HazardMapHeader
-        compact={compact}
-        zoomLevel={zoomLevel}
-        onZoomOut={() => mapRef.current?.zoomOut()}
-        onZoomIn={() => mapRef.current?.zoomIn()}
-        onReset={fitMapToCurrentScope}
-      />
-
-      <div className="relative bg-canvas">
-        <div
-          ref={containerRef}
-          role="region"
-          aria-label="Peta interaktif MAGMA Indonesia, layer geohazard VSI WMS, dan inspeksi lokasi"
-          className={`w-full ${heightClassName}`}
+    <div className={fullBleed ? "cuak-leaflet-shell relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden bg-canvas" : "cuak-leaflet-shell flex h-full flex-col overflow-hidden rounded-lg border border-border bg-surface"}>
+      {!compact ? (
+        <HazardMapHeader
+          compact={compact}
+          zoomLevel={zoomLevel}
+          floating={fullBleed}
+          onZoomOut={() => mapRef.current?.zoomOut()}
+          onZoomIn={() => mapRef.current?.zoomIn()}
+          onReset={fitMapToCurrentScope}
         />
+      ) : null}
 
-        {!compact ? (
+      <div className={fullBleed ? "relative min-h-[220px] w-full flex-1 bg-canvas" : `relative min-h-[220px] w-full flex-1 bg-canvas ${heightClassName}`}>
+        <div className="absolute inset-0">
+          <div ref={containerRef} role="region" aria-label="Peta interaktif MAGMA Indonesia, layer geohazard VSI WMS, dan inspeksi lokasi" className="h-full w-full" />
+        </div>
+
+        {!compact && !hideBasemapSwitcher ? (
           <div className="pointer-events-none absolute right-3 bottom-8 z-[450]">
-            <MapBasemapSwitcher value={basemapId} onChange={handleBasemapChange} />
+            <MapBasemapSwitcher value={activeBasemapId} onChange={handleBasemapChange} menuPlacement="up" className="w-52" />
           </div>
         ) : null}
 
         {basemapOffline ? (
           <div
             role="status"
-            className="pointer-events-auto absolute top-3 left-3 z-[500] max-w-sm rounded-lg border border-status-warn/40 bg-surface px-3 py-2 text-xs text-ink shadow-sm"
+            className={`pointer-events-auto absolute left-3 z-[500] max-w-sm rounded-xl px-3 py-2 text-xs text-ink ${fullBleed ? "cuak-glass-pill top-20" : "top-3 border border-status-warn/40 bg-surface shadow-sm"}`}
           >
             <p className="font-bold text-status-warn">Tile basemap sedang tidak tersedia</p>
-            <p className="mt-0.5 text-[11px] text-muted">
-              Data titik MAGMA dan inspeksi koordinat tetap dapat digunakan.
-            </p>
+            <p className="mt-0.5 text-[11px] text-muted">Data titik MAGMA dan inspeksi koordinat tetap dapat digunakan.</p>
           </div>
         ) : null}
       </div>
 
-      <HazardMapLegend compact={compact} showLocalFallbackLegend={showLocalFallbackHazards} />
+      {!fullBleed ? <HazardMapLegend compact={compact} showLocalFallbackLegend={showLocalFallbackHazards} /> : null}
     </div>
   );
 }

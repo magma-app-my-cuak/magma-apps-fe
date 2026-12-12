@@ -1,4 +1,10 @@
-export type BasemapId = "osm" | "hot" | "topo" | "satellite";
+import {
+  CARTO_MAX_ZOOM,
+  CARTO_POSITRON_ATTRIBUTION,
+  CARTO_POSITRON_URL,
+} from "@/lib/geo/wmsConfig";
+
+export type BasemapId = "carto" | "osm" | "hot" | "topo" | "satellite";
 
 export interface BasemapConfig {
   id: BasemapId;
@@ -10,6 +16,13 @@ export interface BasemapConfig {
 }
 
 export const BASEMAP_OPTIONS: readonly BasemapConfig[] = [
+  {
+    id: "carto",
+    label: "CARTO Positron",
+    url: `${CARTO_POSITRON_URL}?v=2`,
+    maxZoom: CARTO_MAX_ZOOM,
+    attribution: CARTO_POSITRON_ATTRIBUTION,
+  },
   {
     id: "osm",
     label: "OpenStreetMap",

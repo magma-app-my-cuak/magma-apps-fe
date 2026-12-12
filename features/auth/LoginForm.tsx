@@ -122,11 +122,11 @@ export function LoginForm({
   }
 
   return (
-    <div className="rounded-lg border border-border bg-surface p-6 shadow-xs sm:p-8">
+    <div className="cuak-card border-t-[3px] border-t-primary p-6 sm:p-8">
       <div className="flex items-center gap-3">
         <span
           aria-hidden="true"
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-obsidian"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary-strong font-mono text-sm font-bold text-white shadow-[0_6px_16px_-4px_rgba(236,101,43,0.45)]"
         >
           CK
         </span>
@@ -193,14 +193,14 @@ export function LoginForm({
         <button
           type="submit"
           disabled={submitting}
-          className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary-strong px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-navy disabled:cursor-not-allowed disabled:opacity-60"
+          className="cuak-btn-primary inline-flex min-h-11 w-full items-center justify-center px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? "Memverifikasi Sesi..." : "Masuk ke Command Center"}
         </button>
       </form>
 
       {allowLocalhostAutoLogin ? (
-        <div className="mt-5 rounded-lg border border-border bg-canvas p-3.5">
+        <div className="cuak-inset mt-5 p-3.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-navy">
               Akses Cepat Localhost
@@ -243,7 +243,7 @@ export function LoginForm({
         </div>
       ) : null}
 
-      <div className="mt-5 rounded-lg border border-border bg-canvas px-3.5 py-3 text-xs text-ink">
+      <div className="cuak-inset mt-5 px-3.5 py-3 text-xs text-ink">
         <p className="font-semibold text-navy">Akun Operator Prototipe</p>
         <p className="mt-1 font-mono text-muted">
           operator.lumajang@cuak.id / operator.sleman@cuak.id
